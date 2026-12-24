@@ -25,6 +25,12 @@ vom Handy oder Laptop, nur über Tailscale.
    „sicheres DNS“, Dienst, Tailscale). Nur als Entwurf, ausgeführt nach Jürgens OK.
 5. Übergabe nach Weihnachten: Einrichtung, Anleitung für Christian, Lernunterlage.
 
+## Ergänzungen nach dem Probelauf (24.12.2026)
+- Probelauf auf jarvipyter5 mit Konto `testkind`: Lesen, ±Minuten, Wochenplan, alles als Benutzer
+  `cockpit` ohne sudo. Timekpr muss nach dem Anlegen eines Kontos neu gestartet werden.
+- Restzeit ist durch das Ende der erlaubten Uhrzeit begrenzt; das Cockpit zeigt deshalb auch das Guthaben.
+- Neu: „Heute länger“ (1/2 Stunden, nur heute) und Variante `--nur-konto` für gemeinsam genutzte Pis.
+
 ## Annahmen (leicht änderbar)
 - Startwerte Zeit: 120 Minuten an Schultagen, 180 am Wochenende, erlaubt 8–20 Uhr.
 - Christian bekommt Zugang über Tailscale auf seinem Handy, gleiches Passwort.

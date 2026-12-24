@@ -45,6 +45,8 @@ python3 -m unittest discover tests
 - Erreichbar nur über Tailscale (Start mit `--host <Tailscale-IP>`), nie über das Starlink-WLAN.
 - Anmeldung mit Passwort; gespeichert wird nur eine Prüfsumme (PBKDF2). Nach 5 Fehlversuchen 5 Minuten Pause.
 - Ändernde Anfragen nur von der eigenen Seite (Kopf `X-Cockpit`, Cookie `SameSite=Strict`).
+- „Heute länger“ (1 oder 2 Stunden) gilt nur für den heutigen Tag; danach stellt das Cockpit den
+  Wochenplan selbst wieder her.
 - Freigabeliste: nur das Konto `dean`, nur 5 bis 240 Minuten pro Knopfdruck, Filterpause nur 15/30/60 Minuten
   (ganz ausschalten geht nicht), nur acht festgelegte Dienste sperrbar.
 - Jede Änderung steht mit Uhrzeit und Absender im Systemjournal.

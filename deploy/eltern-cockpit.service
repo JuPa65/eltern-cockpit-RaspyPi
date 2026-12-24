@@ -14,9 +14,12 @@ User=cockpit
 Group=cockpit
 # Gruppe timekpr: erlaubt `timekpra` ohne sudo (so steht es in der Anleitung von Timekpr-nExt)
 SupplementaryGroups=timekpr
-# HOST (Tailscale-IP) steht in dieser Datei, geschrieben von install.sh
+# HOST (Tailscale-IP) und KONTO (Kinderkonto) stehen in dieser Datei, geschrieben von install.sh
 EnvironmentFile=/etc/eltern-cockpit/umgebung
-ExecStart=/usr/bin/python3 /opt/eltern-cockpit/server.py --host ${HOST}
+# /var/lib/eltern-cockpit: hier merkt sich das Cockpit „heute länger“ (der einzige Ort, an dem es schreiben darf)
+StateDirectory=eltern-cockpit
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 /opt/eltern-cockpit/server.py --host ${HOST} --konto ${KONTO}
 Restart=on-failure
 RestartSec=10
 Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1

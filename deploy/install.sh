@@ -3,18 +3,21 @@
 #
 # Richtet die Kindersicherung auf Deans Raspberry Pi 5 ein (Raspberry Pi OS Trixie).
 # Aufruf im geklonten Projektordner, angemeldet als Eltern-Konto (nicht als dean):
-#     sudo bash deploy/install.sh
+#     sudo bash deploy/install.sh               Deans eigener Pi: der ganze Pi wird gefiltert
+#     sudo bash deploy/install.sh --nur-konto   gemeinsam genutzter Pi (z. B. jarvipyter5):
+#                                               nur Deans Konto wird gefiltert, alle anderen nicht
 #
 # Vorher von Hand (siehe deploy/README.md):
 #   - Tailscale installiert und angemeldet, mit `--accept-dns=false`
-#   - AdGuard Home installiert, Einrichtung im Browser erledigt (Oberfläche 127.0.0.1:3000, DNS 127.0.0.1:53)
+#   - AdGuard Home installiert, Einrichtung im Browser erledigt (Oberfläche 127.0.0.1:3000,
+#     DNS 127.0.0.1:53 – bei --nur-konto stattdessen DNS 127.0.0.1:5300)
 #
 # Was passiert (jeder Schritt bricht bei einem Fehler sofort ab):
 #   1. Prüfen: root, Python, Tailscale, AdGuard Home; Tests laufen lassen
 #   2. Konto dean: anlegen falls nötig, ohne Adminrechte
 #   3. Timekpr-nExt installieren, Startwerte für dean setzen
 #   4. Browser: sicheres DNS aus, kein privates Fenster, SafeSearch an
-#   5. Namensauflösung des Pi nur über AdGuard Home
+#   5. Namensauflösung über AdGuard Home: ganzer Pi, oder mit --nur-konto nur Deans Konto
 #   6. Cockpit nach /opt kopieren, Benutzer cockpit, Passwort und AdGuard-Zugang
 #   7. Dienst einrichten, starten, prüfen
 # Mehrfach aufrufen ist ungefährlich: Schritte, die schon erledigt sind, werden übersprungen.
@@ -23,7 +26,9 @@ set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 DEST=/opt/eltern-cockpit
 ETC=/etc/eltern-cockpit
-KID=dean
+KID="${KONTO:-dean}"   # anderes Kinderkonto: sudo KONTO=name bash deploy/install.sh
+MODE=ganz
+[ "${1:-}" = "--nur-konto" ] && MODE=konto
 # Startwerte (später im Cockpit änderbar): Minuten Mo–So in Sekunden, erlaubt 8 bis 20 Uhr
 LIMITS="7200;7200;7200;7200;7200;10800;10800"
 HOURS="8;9;10;11;12;13;14;15;16;17;18;19"
@@ -38,6 +43,7 @@ if [ "${SUDO_USER:-}" = "$KID" ]; then
 fi
 
 echo "1/7 Prüfen"
+echo "  Kinderkonto: $KID · Filter: $MODE"
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "Python 3.11 oder neuer nötig."; exit 1; }
 TS_IP=$(tailscale ip -4 2>/dev/null | head -n1) || true
 [ -n "$TS_IP" ] || { echo "Tailscale fehlt oder ist nicht angemeldet (siehe deploy/README.md)."; exit 1; }
@@ -70,19 +76,35 @@ install -d -m 755 /etc/chromium/policies/managed /etc/firefox/policies
 install -m 644 "$SRC/deploy/chromium-richtlinie.json" /etc/chromium/policies/managed/eltern-cockpit.json
 install -m 644 "$SRC/deploy/firefox-richtlinie.json" /etc/firefox/policies/policies.json
 
-echo "5/7 Namensauflösung nur über AdGuard Home"
-# Für jede aktive Verbindung (WLAN, LAN): DNS fest auf den Pi selbst, keine Vorgabe vom Router
-nmcli -t -f NAME,TYPE connection show --active | while IFS=: read -r name type; do
-    case "$type" in
-        *wireless*|*ethernet*)
-            nmcli connection modify "$name" ipv4.dns 127.0.0.1 ipv4.ignore-auto-dns yes \
-                ipv6.ignore-auto-dns yes
-            nmcli connection up "$name" >/dev/null
-            echo "  $name: DNS -> AdGuard Home"
-            ;;
-    esac
-done
-getent hosts raspberrypi.com >/dev/null || { echo "Namensauflösung klappt nicht – AdGuard Home prüfen."; exit 1; }
+echo "5/7 Namensauflösung über AdGuard Home ($MODE)"
+if [ "$MODE" = konto ]; then
+    # Nur Deans Konto: Firewall-Regel leitet seine DNS-Anfragen auf AdGuard (Port 5300) um
+    ss -lun | grep -q "127.0.0.1:5300" || { echo "AdGuard Home lauscht nicht auf 127.0.0.1:5300."; exit 1; }
+    install -d -m 755 "$ETC"
+    sed "s/^define KIND = .*/define KIND = \"$KID\"/" "$SRC/deploy/dns-nur-konto.nft" > "$ETC/dns-nur-konto.nft"
+    chmod 644 "$ETC/dns-nur-konto.nft"
+    nft -c -f "$ETC/dns-nur-konto.nft"   # -c: nur prüfen
+    install -m 644 "$SRC/deploy/eltern-dns.service" /etc/systemd/system/eltern-dns.service
+    systemctl daemon-reload
+    systemctl enable eltern-dns.service
+    systemctl restart eltern-dns.service
+    sudo -u "$KID" getent hosts raspberrypi.com >/dev/null \
+        || { echo "Namensauflösung für $KID klappt nicht – AdGuard Home prüfen."; exit 1; }
+    echo "  nur $KID fragt AdGuard Home, alle anderen Konten wie bisher"
+else
+    # Für jede aktive Verbindung (WLAN, LAN): DNS fest auf den Pi selbst, keine Vorgabe vom Router
+    nmcli -t -f NAME,TYPE connection show --active | while IFS=: read -r name type; do
+        case "$type" in
+            *wireless*|*ethernet*)
+                nmcli connection modify "$name" ipv4.dns 127.0.0.1 ipv4.ignore-auto-dns yes \
+                    ipv6.ignore-auto-dns yes
+                nmcli connection up "$name" >/dev/null
+                echo "  $name: DNS -> AdGuard Home"
+                ;;
+        esac
+    done
+    getent hosts raspberrypi.com >/dev/null || { echo "Namensauflösung klappt nicht – AdGuard Home prüfen."; exit 1; }
+fi
 
 echo "6/7 Cockpit nach $DEST"
 id cockpit >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin cockpit
@@ -102,7 +124,7 @@ if [ ! -s "$ETC/adguard" ]; then
 fi
 chown root:cockpit "$ETC/passwort" "$ETC/adguard"
 chmod 640 "$ETC/passwort" "$ETC/adguard"
-printf 'HOST=%s\n' "$TS_IP" > "$ETC/umgebung"
+printf 'HOST=%s\nKONTO=%s\n' "$TS_IP" "$KID" > "$ETC/umgebung"
 chmod 644 "$ETC/umgebung"
 
 echo "7/7 Dienst einrichten und prüfen"

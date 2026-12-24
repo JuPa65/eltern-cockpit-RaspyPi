@@ -1,0 +1,18 @@
+# Lädt beim Hochfahren die Regel „Filter nur für das Kinderkonto“ (deploy/dns-nur-konto.nft).
+# Nur für die Variante „gemeinsam genutzter Pi“ (install.sh --nur-konto).
+
+[Unit]
+Description=Eltern-Cockpit: DNS des Kinderkontos zu AdGuard Home umleiten
+Documentation=https://github.com/JuPa65/eltern-cockpit-RaspyPi
+After=network-pre.target AdGuardHome.service
+Before=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/eltern-cockpit/dns-nur-konto.nft
+ExecStop=/usr/sbin/nft delete table ip eltern_dns
+ExecStop=/usr/sbin/nft delete table ip6 eltern_dns
+
+[Install]
+WantedBy=multi-user.target

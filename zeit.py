@@ -3,11 +3,14 @@
 Der Cockpit-Benutzer ist in der Gruppe `timekpr`. Damit darf er `timekpra` ohne sudo benutzen
 (so steht es in der Anleitung von Timekpr-nExt).
 """
+import json
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 TIMEKPRA = "/usr/bin/timekpra"
+STATE_DIR = Path("/var/lib/eltern-cockpit")  # hier merkt sich das Cockpit „heute länger“
 TIMEOUT = 10  # Sekunden; danach gilt Timekpr als ausgefallen
 DAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 MAX_DAY_MINUTES = 720  # höchstens 12 Stunden pro Tag einstellbar
@@ -20,13 +23,18 @@ class BackendError(Exception):
 # ---------- Prüfung der Eingaben (Freigabeliste) ----------
 
 def check_time_action(data):
-    """Prüft eine Zeit-Aktion. Gibt (aktion, minuten) zurück oder wirft ValueError mit Grund.
-    Erlaubt sind nur: plus/minus 5–240 Minuten und sperren."""
+    """Prüft eine Zeit-Aktion. Gibt (aktion, menge) zurück oder wirft ValueError mit Grund.
+    Erlaubt sind nur: plus/minus 5–240 Minuten, sperren, heute 1 oder 2 Stunden länger."""
     if not isinstance(data, dict):
         raise ValueError("erwartet: {\"aktion\": …}")
     action = data.get("aktion")
     if action == "sperren":
         return action, 0
+    if action == "verlaengern":
+        hours = data.get("stunden")
+        if not is_int(hours) or hours not in (1, 2):
+            raise ValueError("heute nur 1 oder 2 Stunden länger")
+        return action, hours
     if action not in ("plus", "minus"):
         raise ValueError("unbekannte Aktion")
     minutes = data.get("minuten")
@@ -124,30 +132,85 @@ def run_program(args):
 class TimekprBackend:
     """Echte Zeitsteuerung. `run` und `clock` sind Parameter, damit Tests ohne Timekpr laufen."""
 
-    def __init__(self, user, program=TIMEKPRA, run=run_program, clock=time.localtime):
+    def __init__(self, user, program=TIMEKPRA, run=run_program, clock=time.localtime, state_dir=STATE_DIR):
         self.user = user
         self.program = program
         self.run = run
         self.clock = clock
+        self.state_file = Path(state_dir) / f"ausnahme-{user}.json"
+        self.lock = threading.Lock()  # „heute länger“ und Zurücksetzen nie gleichzeitig
 
     def call(self, *args):
         return self.run([self.program, *args])
 
-    def status(self):
+    def info(self):
         info = parse_userinfo(self.call("--userinfo", self.user))
         if "LIMITS_PER_WEEKDAYS" not in info:
             raise BackendError(f"Timekpr kennt das Konto {self.user} nicht")
-        return to_status(info, self.user, self.clock().tm_wday)
+        return info
 
-    def change_time(self, action, minutes):
+    def status(self):
+        self.restore_if_old()
+        status = to_status(self.info(), self.user, self.clock().tm_wday)
+        status["heute_laenger"] = self.load_exception() is not None
+        return status
+
+    def change_time(self, action, amount):
+        if action == "verlaengern":
+            self.extend_today(amount)
+            return
         sign = {"plus": "+", "minus": "-", "sperren": "="}[action]
-        self.call("--settimeleft", self.user, sign, str(minutes * 60))
+        self.call("--settimeleft", self.user, sign, str(amount * 60))
 
     def set_week(self, week, start, end):
-        """Tageslimits und erlaubte Stunden für alle Tage setzen."""
-        self.call("--setalloweddays", self.user, "1;2;3;4;5;6;7")
-        self.call("--settimelimits", self.user, ";".join(str(m * 60) for m in week))
-        self.call("--setallowedhours", self.user, "ALL", ";".join(str(h) for h in range(start, end)))
+        """Tageslimits und erlaubte Stunden für alle Tage setzen. Eine Ausnahme für heute verfällt."""
+        with self.lock:
+            self.call("--setalloweddays", self.user, "1;2;3;4;5;6;7")
+            self.call("--settimelimits", self.user, ";".join(str(m * 60) for m in week))
+            self.call("--setallowedhours", self.user, "ALL", ";".join(str(h) for h in range(start, end)))
+            self.state_file.unlink(missing_ok=True)
+
+    # --- „Heute länger“ ---
+    # Timekpr kennt erlaubte Stunden nur pro Wochentag, nicht pro Datum. Darum ändern wir den
+    # heutigen Wochentag und merken uns den alten Wert. Ab morgen stellt restore_if_old() ihn zurück.
+
+    def today(self):
+        now = self.clock()
+        return time.strftime("%Y-%m-%d", now), now.tm_wday + 1  # Timekpr zählt Montag = 1
+
+    def load_exception(self):
+        try:
+            return json.loads(self.state_file.read_text())
+        except (OSError, ValueError):
+            return None
+
+    def extend_today(self, hours):
+        with self.lock:
+            date, day = self.today()
+            key = f"ALLOWED_HOURS_{day}"
+            raw = self.info().get(key, "")
+            saved = self.load_exception()
+            if saved is None:  # nur den ursprünglichen Plan merken, nicht eine frühere Verlängerung
+                saved = {"datum": date, "tag": day, "stunden": raw}
+                try:
+                    self.state_file.write_text(json.dumps(saved))
+                except OSError as err:
+                    raise BackendError(f"Kann mir die Ausnahme nicht merken: {err.strerror}") from err
+            allowed = numbers(raw)
+            end = max(allowed) + 1 if allowed else 0
+            extra = range(end, min(24, end + hours))
+            if not extra:
+                raise BackendError("Heute ist schon bis Mitternacht erlaubt")
+            self.call("--setallowedhours", self.user, str(day), ";".join(str(h) for h in [*allowed, *extra]))
+
+    def restore_if_old(self):
+        """Ausnahme von einem früheren Tag zurücknehmen. Läuft bei jeder Abfrage und alle 10 Minuten."""
+        with self.lock:
+            saved = self.load_exception()
+            if saved is None or saved.get("datum") == self.today()[0]:
+                return
+            self.call("--setallowedhours", self.user, str(saved["tag"]), saved["stunden"])
+            self.state_file.unlink(missing_ok=True)
 
 
 class DemoBackend:
@@ -159,6 +222,7 @@ class DemoBackend:
         self.left = 75 * 60  # Sekunden
         self.week = dict(zip(DAYS, [120] * 5 + [180] * 2))
         self.start, self.end = 8, 20
+        self.extended = False
 
     def status(self):
         with self.lock:
@@ -168,6 +232,7 @@ class DemoBackend:
                 "rest_minuten": self.left // 60,
                 "guthaben_minuten": self.left // 60,
                 "uhrzeit_begrenzt": False,
+                "heute_laenger": self.extended,
                 "limit_heute_minuten": self.week[DAYS[time.localtime().tm_wday]],
                 "erlaubt_von": f"{self.start:02d}:00",
                 "erlaubt_bis": f"{self.end:02d}:00",
@@ -178,7 +243,10 @@ class DemoBackend:
 
     def change_time(self, action, minutes):
         with self.lock:
-            if action == "sperren":
+            if action == "verlaengern":
+                self.end = min(24, self.end + minutes)  # hier: Stunden
+                self.extended = True
+            elif action == "sperren":
                 self.left = 0
             elif action == "plus":
                 self.left += minutes * 60

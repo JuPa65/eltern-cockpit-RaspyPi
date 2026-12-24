@@ -1,5 +1,7 @@
 """Tests für die Zeitsteuerung (zeit.py)."""
+import json
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -133,17 +135,73 @@ class TimekprBackendTest(unittest.TestCase):
         self.assertIn("nein", str(ctx.exception))
 
 
+class HeuteLaengerTest(unittest.TestCase):
+    """„Heute länger“: ändert nur den heutigen Wochentag und stellt ihn am nächsten Tag zurück."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.now = [saturday()]
+        self.fake = FakeTimekpr()
+        self.backend = zeit.TimekprBackend("dean", run=self.fake, clock=lambda: self.now[0],
+                                           state_dir=self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_samstag_eine_stunde_laenger(self):
+        self.backend.change_time("verlaengern", 1)
+        # Samstag war bis 20:30 (Stunde 20 teilweise) erlaubt -> jetzt Stunde 21 dazu
+        self.assertEqual(self.fake.calls[-1],
+                         ["--setallowedhours", "dean", "6", "9;10;11;12;13;14;15;16;17;18;19;20;21"])
+        saved = json.loads(self.backend.state_file.read_text())
+        self.assertEqual(saved, {"datum": "2027-01-02", "tag": 6,
+                                 "stunden": "9;10;11;12;13;14;15;16;17;18;19;20[0-30]"})
+
+    def test_zweimal_verlaengern_merkt_den_ersten_plan(self):
+        self.backend.change_time("verlaengern", 1)
+        self.backend.change_time("verlaengern", 2)
+        saved = json.loads(self.backend.state_file.read_text())
+        self.assertTrue(saved["stunden"].endswith("20[0-30]"))
+
+    def test_am_naechsten_tag_zurueck(self):
+        self.backend.change_time("verlaengern", 2)
+        self.now[0] = time.struct_time((2027, 1, 3, 9, 0, 0, 6, 3, 0))  # Sonntag
+        self.backend.status()
+        self.assertIn(["--setallowedhours", "dean", "6", "9;10;11;12;13;14;15;16;17;18;19;20[0-30]"],
+                      self.fake.calls)
+        self.assertFalse(self.backend.state_file.exists())
+
+    def test_am_selben_tag_nichts_zurueck(self):
+        self.backend.change_time("verlaengern", 1)
+        calls = len(self.fake.calls)
+        status = self.backend.status()
+        self.assertTrue(status["heute_laenger"])
+        self.assertEqual(self.fake.calls[calls:], [["--userinfo", "dean"]])
+
+    def test_wochenplan_loescht_ausnahme(self):
+        self.backend.change_time("verlaengern", 1)
+        self.backend.set_week([60] * 7, 8, 20)
+        self.assertFalse(self.backend.state_file.exists())
+
+    def test_zustandsordner_nicht_beschreibbar(self):
+        backend = zeit.TimekprBackend("dean", run=FakeTimekpr(), clock=saturday, state_dir="/gibt/es/nicht")
+        with self.assertRaises(zeit.BackendError):
+            backend.change_time("verlaengern", 1)
+
+
 class CheckTest(unittest.TestCase):
     def test_erlaubte_aktionen(self):
         self.assertEqual(zeit.check_time_action({"aktion": "plus", "minuten": 15}), ("plus", 15))
         self.assertEqual(zeit.check_time_action({"aktion": "minus", "minuten": 240}), ("minus", 240))
         self.assertEqual(zeit.check_time_action({"aktion": "sperren"}), ("sperren", 0))
+        self.assertEqual(zeit.check_time_action({"aktion": "verlaengern", "stunden": 2}), ("verlaengern", 2))
 
     def test_verbotene_aktionen(self):
         bad = [{"aktion": "plus", "minuten": 4}, {"aktion": "plus", "minuten": 241},
                {"aktion": "plus", "minuten": True}, {"aktion": "plus", "minuten": 15.0},
                {"aktion": "plus", "minuten": "15"}, {"aktion": "plus"},
-               {"aktion": "loeschen", "minuten": 15}, {}, []]
+               {"aktion": "loeschen", "minuten": 15}, {"aktion": "verlaengern", "stunden": 3},
+               {"aktion": "verlaengern", "minuten": 60}, {}, []]
         for data in bad:
             with self.assertRaises(ValueError, msg=data):
                 zeit.check_time_action(data)

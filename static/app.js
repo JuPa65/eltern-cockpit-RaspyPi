@@ -72,6 +72,7 @@ function zeichne(s) {
   $("fenster").textContent = `${s.erlaubt_von}–${s.erlaubt_bis} Uhr`;
   // Mehr Guthaben als Restzeit: Die erlaubte Uhrzeit endet vorher, geschenkte Minuten gelten trotzdem
   $("uhrzeit-hinweis").hidden = !s.uhrzeit_begrenzt;
+  $("laenger-hinweis").hidden = !s.heute_laenger;
   $("uhrzeit-hinweis").textContent =
     `Guthaben ${s.guthaben_minuten} Minuten, aber um ${s.erlaubt_bis} Uhr ist Schluss.`;
 
@@ -168,11 +169,13 @@ async function filterAendern(aktion) {
   await ladeStatus();
 }
 
-async function zeitAendern(aktion, minuten) {
+async function zeitAendern(aktion, menge) {
   const knoepfe = document.querySelectorAll("#cockpit button");
   knoepfe.forEach((k) => { k.disabled = true; });
+  // „verlaengern“ zählt in Stunden, alles andere in Minuten
+  const body = aktion === "verlaengern" ? { aktion, stunden: menge } : { aktion, minuten: menge };
   try {
-    await api("/api/zeit", { aktion, minuten });
+    await api("/api/zeit", body);
     await ladeStatus();
   } catch (err) {
     zeigeFehler(err.message);
@@ -202,7 +205,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   document.querySelectorAll("[data-aktion]").forEach((knopf) => {
-    knopf.addEventListener("click", () => zeitAendern(knopf.dataset.aktion, Number(knopf.dataset.minuten)));
+    const menge = Number(knopf.dataset.minuten ?? knopf.dataset.stunden);
+    knopf.addEventListener("click", () => zeitAendern(knopf.dataset.aktion, menge));
   });
 
   $("wochenformular").addEventListener("submit", wocheSpeichern);
