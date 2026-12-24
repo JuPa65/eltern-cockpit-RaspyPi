@@ -72,6 +72,16 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(status["rest_minuten"], 362)
         self.assertEqual((status["von"], status["bis"]), (0, 24))
 
+    def test_geschenkte_minuten_hinter_uhrzeitgrenze(self):
+        # echter Fall vom 24.12., 18:02 Uhr: Limit 2 h, 15 min geschenkt, aber nur noch bis 20 Uhr erlaubt
+        info = {**zeit.parse_userinfo((FIXTURES / "timekpra-userinfo-testkind-echt.txt").read_text()),
+                "LIMITS_PER_WEEKDAYS": "7200;7200;7200;7200;7200;10800;10800",
+                "TIME_SPENT_BALANCE": "-900", "TIME_LEFT_DAY": "7090"}
+        status = zeit.to_status(info, "testkind", 3)
+        self.assertEqual(status["guthaben_minuten"], 135)
+        self.assertEqual(status["rest_minuten"], 118)
+        self.assertTrue(status["uhrzeit_begrenzt"])
+
     def test_restzeit_live_wenn_angemeldet(self):
         info = {**zeit.parse_userinfo(USERINFO), "TIME_LEFT_DAY": "1234"}
         self.assertEqual(zeit.to_status(info, "dean", 0)["rest_minuten"], 20)

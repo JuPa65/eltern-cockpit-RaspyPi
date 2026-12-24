@@ -70,6 +70,10 @@ function zeichne(s) {
   $("rest").textContent = s.rest_minuten;
   $("limit").textContent = s.limit_heute_minuten;
   $("fenster").textContent = `${s.erlaubt_von}–${s.erlaubt_bis} Uhr`;
+  // Mehr Guthaben als Restzeit: Die erlaubte Uhrzeit endet vorher, geschenkte Minuten gelten trotzdem
+  $("uhrzeit-hinweis").hidden = !s.uhrzeit_begrenzt;
+  $("uhrzeit-hinweis").textContent =
+    `Guthaben ${s.guthaben_minuten} Minuten, aber um ${s.erlaubt_bis} Uhr ist Schluss.`;
 
   const anteil = Math.min(1, s.rest_minuten / Math.max(1, s.limit_heute_minuten));
   const ring = $("ring");

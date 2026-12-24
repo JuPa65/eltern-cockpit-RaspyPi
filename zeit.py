@@ -88,16 +88,19 @@ def to_status(info, user, weekday):
     """Aus den Timekpr-Werten das machen, was die Cockpit-Seite anzeigt. weekday: 0 = Montag."""
     week = week_limits(info)
     limit = week[DAYS[weekday]]
-    if "TIME_LEFT_DAY" in info:
-        left = int(info["TIME_LEFT_DAY"]) // 60  # nur da, solange Dean angemeldet ist
-    else:
-        spent = int(info.get("TIME_SPENT_BALANCE", info.get("TIME_SPENT_DAY", "0")))
-        left = max(0, limit - spent // 60)
+    # Guthaben = Tageslimit minus Verbrauch; geschenkte Minuten stehen als Minus im Verbrauch
+    spent = int(info.get("TIME_SPENT_BALANCE", info.get("TIME_SPENT_DAY", "0")))
+    budget = max(0, limit - spent // 60)
+    # Restzeit von Timekpr = Guthaben, aber höchstens bis zum Ende der erlaubten Uhrzeit
+    left = int(info["TIME_LEFT_DAY"]) // 60 if "TIME_LEFT_DAY" in info else budget
     hours = numbers(info.get(f"ALLOWED_HOURS_{weekday + 1}", "")) or [0, 23]
     return {
         "demo": False,
         "konto": user,
         "rest_minuten": max(0, left),
+        "guthaben_minuten": budget,
+        # True: Es gäbe noch Zeit, aber die erlaubte Uhrzeit endet vorher (Probelauf 24.12.)
+        "uhrzeit_begrenzt": budget > left,
         "limit_heute_minuten": limit,
         "erlaubt_von": f"{min(hours):02d}:00",
         "erlaubt_bis": f"{max(hours) + 1:02d}:00",
@@ -163,6 +166,8 @@ class DemoBackend:
                 "demo": True,
                 "konto": self.user,
                 "rest_minuten": self.left // 60,
+                "guthaben_minuten": self.left // 60,
+                "uhrzeit_begrenzt": False,
                 "limit_heute_minuten": self.week[DAYS[time.localtime().tm_wday]],
                 "erlaubt_von": f"{self.start:02d}:00",
                 "erlaubt_bis": f"{self.end:02d}:00",

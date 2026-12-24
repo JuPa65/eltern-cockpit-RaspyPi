@@ -62,6 +62,8 @@ SECURITY_HEADERS = {
 }
 
 log = logging.getLogger("eltern-cockpit")
+WARNED = set()                 # Warnungen, die schon im Protokoll stehen
+WARNED_LOCK = threading.Lock()
 
 
 # ---------- Passwort ----------
@@ -326,11 +328,19 @@ class Handler(BaseHTTPRequestHandler):
         try:
             data = work()
         except BackendError as err:
-            log.warning("Steuerung nicht möglich: %s", err)
+            self.warn_once(str(err))
             self.send_json(502, {"error": str(err)})
             return False
         self.send_json(200, data)
         return True
+
+    def warn_once(self, reason):
+        """Gleiche Warnung nicht alle 30 Sekunden wiederholen (die Seite fragt regelmäßig nach)."""
+        with WARNED_LOCK:
+            if reason in WARNED:
+                return
+            WARNED.add(reason)
+        log.warning("Steuerung nicht möglich: %s (weitere gleiche Meldungen werden nicht protokolliert)", reason)
 
     def send_static(self, path):
         name = "index.html" if path == "/" else path.lstrip("/")
