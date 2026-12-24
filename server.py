@@ -307,7 +307,7 @@ class Handler(BaseHTTPRequestHandler):
     def change_time(self):
         checked = self.checked_input(zeit.check_time_action)
         if checked and self.call_backend(lambda: self.backend.change_time(*checked) or {"ok": True}):
-            log.info("Zeit geändert: %s %s min für %s (von %s)", *checked, KID, self.client_address[0])
+            log.info("Zeit geändert: %s %s min für %s (von %s)", *checked, self.backend.user, self.client_address[0])
 
     def change_week(self):
         checked = self.checked_input(zeit.check_week)
@@ -416,6 +416,7 @@ def main(argv=None):
     parser.add_argument("--passwort-setzen", action="store_true", help="Passwort festlegen und beenden")
     parser.add_argument("--adguard-zugang", type=Path, default=internetfilter.ACCESS_FILE,
                         help="Datei mit „benutzer:passwort“ für AdGuard Home")
+    parser.add_argument("--konto", default=KID, help="gesteuertes Konto (nur für Probeläufe ändern)")
     parser.add_argument("--demo", action="store_true", help="Übungsmodus mit erfundenen Werten")
     args = parser.parse_args(argv)
     if args.passwort_setzen:
@@ -423,9 +424,10 @@ def main(argv=None):
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stdout)
     if args.demo:
-        backend, web_filter = zeit.DemoBackend(KID), internetfilter.DemoFilter()
+        backend, web_filter = zeit.DemoBackend(args.konto), internetfilter.DemoFilter()
     else:
-        backend, web_filter = zeit.TimekprBackend(KID), internetfilter.AdGuardBackend(access_file=args.adguard_zugang)
+        backend = zeit.TimekprBackend(args.konto)
+        web_filter = internetfilter.AdGuardBackend(access_file=args.adguard_zugang)
     httpd = make_server(args.port, args.host, backend, args.passwort_datei, web_filter=web_filter)
     log.info("Eltern-Cockpit läuft auf %s:%s%s", args.host, httpd.server_port, " (Übungsmodus)" if args.demo else "")
     try:

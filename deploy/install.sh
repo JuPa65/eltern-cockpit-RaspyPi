@@ -56,6 +56,9 @@ id "$KID"
 echo "3/7 Timekpr-nExt"
 apt-get install -y timekpr-next
 getent group timekpr >/dev/null || groupadd --system timekpr
+# Neustart, damit Timekpr ein eben angelegtes Konto kennt (Probelauf 24.12.: sonst „configuration is not found“)
+systemctl restart timekpr
+sleep 2
 timekpra --setalloweddays "$KID" "1;2;3;4;5;6;7"
 timekpra --settimelimits "$KID" "$LIMITS"
 timekpra --setallowedhours "$KID" ALL "$HOURS"
