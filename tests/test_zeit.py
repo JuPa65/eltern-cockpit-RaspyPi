@@ -42,6 +42,7 @@ class ParseTest(unittest.TestCase):
 
     def test_zahlen_mit_minuten_in_klammern(self):
         self.assertEqual(zeit.numbers("19;20[0-30];x"), [19, 20])
+        self.assertEqual(zeit.numbers("7;!14;!15;20[00-45]"), [7, 14, 15, 20])
 
     def test_wochenlimits(self):
         week = zeit.week_limits(zeit.parse_userinfo(USERINFO))
@@ -75,7 +76,9 @@ class TimekprBackendTest(unittest.TestCase):
         self.assertEqual(status["rest_minuten"], 135)
 
     def test_unbekanntes_konto(self):
-        backend = zeit.TimekprBackend("dean", run=FakeTimekpr(answer="error: user not found"), clock=monday)
+        # echte Antwort von jarvipyter5 (24.12.2026), solange es für das Konto noch keine Einstellungen gibt
+        answer = 'User "dean" configuration is not found\n'
+        backend = zeit.TimekprBackend("dean", run=FakeTimekpr(answer=answer), clock=monday)
         with self.assertRaises(zeit.BackendError):
             backend.status()
 

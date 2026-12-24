@@ -68,8 +68,9 @@ def parse_userinfo(text):
 
 
 def numbers(text):
-    """„7;8;9[0-30]“ -> [7, 8, 9]. Minutenangaben in Klammern brauchen wir nicht."""
-    return [int(part.split("[")[0]) for part in text.split(";") if part.split("[")[0].strip().isdigit()]
+    """„7;8;!9[0-30]“ -> [7, 8, 9]. Minuten in Klammern und „!“ (Stunde zählt nicht) brauchen wir nicht."""
+    hours = (part.split("[")[0].strip().lstrip("!") for part in text.split(";"))
+    return [int(h) for h in hours if h.isdigit()]
 
 
 def week_limits(info):
