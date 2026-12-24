@@ -61,16 +61,32 @@
 
     <section class="karte">
       <h2>Wochenplan</h2>
-      <table class="woche">
-        <thead><tr id="woche-tage"></tr></thead>
-        <tbody><tr id="woche-minuten"></tr></tbody>
-      </table>
-      <p class="leise">Minuten pro Tag. Ändern folgt in Phase 2.</p>
+      <form id="wochenformular">
+        <table class="woche">
+          <thead><tr id="woche-tage"></tr></thead>
+          <tbody><tr id="woche-minuten"></tr></tbody>
+        </table>
+        <p class="leise">Minuten pro Tag (0 = gesperrt).</p>
+        <div class="uhrzeiten">
+          <label>Erlaubt von <select id="von"></select></label>
+          <label>bis <select id="bis"></select> Uhr</label>
+        </div>
+        <button type="submit" class="knopf blau">Wochenplan speichern</button>
+        <p id="woche-meldung" class="leise" role="status"></p>
+      </form>
     </section>
 
     <section class="karte">
       <h2>Internetfilter</h2>
-      <p class="leise">Filter und gesperrte Dienste folgen in Phase 3 (AdGuard Home).</p>
+      <p class="filterstand"><span id="filter-punkt" class="punkt"></span><span id="filter-text">–</span></p>
+      <div class="knopfreihe" id="pause-knoepfe">
+        <button class="knopf" data-pause="15">Pause 15 min</button>
+        <button class="knopf" data-pause="30">30 min</button>
+        <button class="knopf" data-pause="60">60 min</button>
+      </div>
+      <button id="filter-an" class="knopf grün breit" hidden>Filter wieder einschalten</button>
+      <h3>Dienste sperren</h3>
+      <ul id="dienste" class="dienste"></ul>
     </section>
   </main>
 </body>

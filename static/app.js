@@ -7,6 +7,7 @@ const TAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
 const $ = (id) => document.getElementById(id);
 let timer = null;
+let wocheBearbeitet = false; // true, solange jemand den Wochenplan ändert: dann nicht überschreiben
 
 // Jede Anfrage an den Server. Der Kopf X-Cockpit zeigt: Das kommt von unserer eigenen Seite.
 async function api(path, body) {
@@ -47,12 +48,19 @@ function zeigeFehler(text) {
 }
 
 async function ladeStatus() {
+  // Zeit und Filter getrennt laden: Fällt eins aus, zeigt das andere trotzdem seine Werte
+  const fehler = [];
   try {
     zeichne(await api("/api/status"));
-    zeigeFehler("");
   } catch (err) {
-    zeigeFehler(err.message);
+    fehler.push(err.message);
   }
+  try {
+    zeichneFilter(await api("/api/filter"));
+  } catch (err) {
+    fehler.push(err.message);
+  }
+  zeigeFehler(fehler.join(" · "));
 }
 
 // Zahlen und Ring auf den neuesten Stand bringen
@@ -69,9 +77,34 @@ function zeichne(s) {
   ring.classList.toggle("knapp", anteil > 0 && anteil < 0.2);
   ring.classList.toggle("leer", anteil === 0);
 
+  if (!wocheBearbeitet) {
+    zeichneWoche(s);
+  }
+}
+
+function zeichneWoche(s) {
   const heute = TAGE[(new Date().getDay() + 6) % 7]; // JavaScript zählt ab Sonntag
   $("woche-tage").replaceChildren(...TAGE.map((t) => zelle("th", t, t === heute)));
-  $("woche-minuten").replaceChildren(...TAGE.map((t) => zelle("td", s.woche[t] ?? "–", t === heute)));
+  $("woche-minuten").replaceChildren(...TAGE.map((t) => {
+    const td = zelle("td", "", t === heute);
+    const feld = document.createElement("input");
+    Object.assign(feld, { type: "number", min: 0, max: 720, step: 5, value: s.woche[t] ?? 0, name: t });
+    feld.setAttribute("aria-label", `Minuten am ${t}`);
+    td.append(feld);
+    return td;
+  }));
+  fuelleStunden($("von"), 0, 23, s.von);
+  fuelleStunden($("bis"), 1, 24, s.bis);
+}
+
+function fuelleStunden(select, von, bis, gewaehlt) {
+  const optionen = [];
+  for (let h = von; h <= bis; h += 1) {
+    const o = new Option(`${String(h).padStart(2, "0")}:00`, h);
+    o.selected = h === gewaehlt;
+    optionen.push(o);
+  }
+  select.replaceChildren(...optionen);
 }
 
 function zelle(art, text, heute) {
@@ -79,6 +112,56 @@ function zelle(art, text, heute) {
   el.textContent = text; // textContent statt innerHTML: kein fremdes HTML möglich
   el.classList.toggle("heute", heute);
   return el;
+}
+
+async function wocheSpeichern(event) {
+  event.preventDefault();
+  const minuten = {};
+  TAGE.forEach((t) => { minuten[t] = Number(document.querySelector(`#woche-minuten input[name=${t}]`).value); });
+  const plan = { minuten, von: Number($("von").value), bis: Number($("bis").value) };
+  try {
+    await api("/api/woche", plan);
+    $("woche-meldung").textContent = "Gespeichert.";
+    wocheBearbeitet = false;
+    await ladeStatus();
+  } catch (err) {
+    $("woche-meldung").textContent = err.message;
+  }
+}
+
+// ---------- Internetfilter ----------
+
+function zeichneFilter(f) {
+  const pause = !f.schutz;
+  $("filter-punkt").classList.toggle("pause", pause);
+  $("filter-text").textContent = pause
+    ? `Pause, noch ${Math.ceil(f.pause_sekunden / 60)} Minuten`
+    : "Filter ist an";
+  $("pause-knoepfe").hidden = pause;
+  $("filter-an").hidden = !pause;
+  $("dienste").replaceChildren(...f.dienste.map(dienstZeile));
+}
+
+function dienstZeile(d) {
+  const li = document.createElement("li");
+  const name = document.createElement("label");
+  const schalter = document.createElement("input");
+  Object.assign(schalter, { type: "checkbox", className: "schalter", checked: d.gesperrt, id: `dienst-${d.id}` });
+  schalter.setAttribute("role", "switch");
+  name.htmlFor = schalter.id;
+  name.textContent = d.name;
+  schalter.addEventListener("change", () => filterAendern({ aktion: "dienst", id: d.id, gesperrt: schalter.checked }));
+  li.append(name, schalter);
+  return li;
+}
+
+async function filterAendern(aktion) {
+  try {
+    await api("/api/filter", aktion);
+  } catch (err) {
+    zeigeFehler(err.message);
+  }
+  await ladeStatus();
 }
 
 async function zeitAendern(aktion, minuten) {
@@ -117,6 +200,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.querySelectorAll("[data-aktion]").forEach((knopf) => {
     knopf.addEventListener("click", () => zeitAendern(knopf.dataset.aktion, Number(knopf.dataset.minuten)));
   });
+
+  $("wochenformular").addEventListener("submit", wocheSpeichern);
+  $("wochenformular").addEventListener("input", () => { wocheBearbeitet = true; });
+
+  document.querySelectorAll("[data-pause]").forEach((knopf) => {
+    knopf.addEventListener("click", () => filterAendern({ aktion: "pause", minuten: Number(knopf.dataset.pause) }));
+  });
+  $("filter-an").addEventListener("click", () => filterAendern({ aktion: "an" }));
 
   // Sperren erst nach Rückfrage – ohne Browser-Dialog, damit es auf dem Handy gut aussieht
   $("sperren").addEventListener("click", () => { $("sperr-frage").hidden = false; });

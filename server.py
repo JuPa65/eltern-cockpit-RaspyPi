@@ -1,6 +1,6 @@
 """Eltern-Cockpit – kleiner Webserver nur mit der Python-Standardbibliothek.
 
-Jürgen und Christian steuern hier Deans Bildschirmzeit (später auch den Filter).
+Jürgen und Christian steuern hier Deans Bildschirmzeit und den Internetfilter.
 Der Server misst nichts selbst, er steuert vorhandene Programme (Timekpr-nExt, AdGuard Home).
 
 Was er tut:
@@ -10,6 +10,10 @@ Was er tut:
   POST /api/abmelden    Sitzung beenden
   GET  /api/status      Restzeit, Tageslimit, Wochenplan (nur angemeldet)
   POST /api/zeit        Minuten geben/nehmen oder sofort sperren (nur angemeldet, Freigabeliste)
+  POST /api/woche       Tageslimits und erlaubte Uhrzeiten setzen
+  GET  /api/filter      Filter an/Pause, gesperrte Dienste
+  POST /api/filter      Filter pausieren/einschalten, Dienst sperren/freigeben
+  (Zeit: zeit.py mit Timekpr-nExt · Filter: internetfilter.py mit AdGuard Home)
 
 Start:
   python3 server.py --passwort-setzen     einmalig: Passwort festlegen
@@ -31,6 +35,10 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
+
+import internetfilter
+import zeit
+from zeit import BackendError
 
 PORT = 34010
 STATIC_DIR = Path(__file__).parent / "static"
@@ -137,70 +145,6 @@ class LoginGuard:
             self.fails = 0
 
 
-# ---------- Aktionen: Freigabeliste mit Prüfung ----------
-
-def check_time_action(data):
-    """Prüft eine Zeit-Aktion. Gibt (aktion, minuten) zurück oder wirft ValueError mit Grund.
-    Erlaubt sind nur: plus/minus 5–240 Minuten und sperren."""
-    if not isinstance(data, dict):
-        raise ValueError("erwartet: {\"aktion\": …}")
-    action = data.get("aktion")
-    if action == "sperren":
-        return action, 0
-    if action not in ("plus", "minus"):
-        raise ValueError("unbekannte Aktion")
-    minutes = data.get("minuten")
-    # bool ist in Python auch eine Zahl (True == 1) – das wollen wir hier nicht
-    if not isinstance(minutes, int) or isinstance(minutes, bool) or not 5 <= minutes <= 240:
-        raise ValueError("Minuten müssen zwischen 5 und 240 liegen")
-    return action, minutes
-
-
-class BackendError(Exception):
-    """Das gesteuerte Programm (Timekpr, AdGuard) hat nicht geantwortet oder abgelehnt."""
-
-
-class DemoBackend:
-    """Übungsmodus: erfundene Werte im Arbeitsspeicher. Ändert nichts am Pi.
-    Phase 2 ersetzt das durch die echte Anbindung an Timekpr-nExt."""
-
-    def __init__(self):
-        self.lock = threading.Lock()
-        self.left = 75 * 60  # Sekunden
-        self.week = {"Mo": 120, "Di": 120, "Mi": 120, "Do": 120, "Fr": 120, "Sa": 180, "So": 180}
-
-    def status(self):
-        with self.lock:
-            return {
-                "demo": True,
-                "konto": KID,
-                "rest_minuten": self.left // 60,
-                "limit_heute_minuten": self.week[["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][time.localtime().tm_wday]],
-                "erlaubt_von": "08:00",
-                "erlaubt_bis": "20:00",
-                "woche": self.week,
-            }
-
-    def change_time(self, action, minutes):
-        with self.lock:
-            if action == "sperren":
-                self.left = 0
-            elif action == "plus":
-                self.left += minutes * 60
-            else:
-                self.left = max(0, self.left - minutes * 60)
-
-
-class OfflineBackend:
-    """Solange Timekpr noch nicht angebunden ist (Phase 2): jede Anfrage meldet ehrlich den Grund."""
-
-    def status(self):
-        raise BackendError("Zeitsteuerung noch nicht angebunden (Phase 2)")
-
-    def change_time(self, action, minutes):
-        raise BackendError("Zeitsteuerung noch nicht angebunden (Phase 2)")
-
-
 # ---------- Webserver ----------
 
 def host_allowed(host, hostname, own_ip):
@@ -228,7 +172,8 @@ class Handler(BaseHTTPRequestHandler):
     # Werden in make_server() gesetzt, damit Tests eigene Pfade und Nachbauten nutzen können.
     static_dir = STATIC_DIR
     password_file = PASSWORD_FILE
-    backend = None
+    backend = None   # Zeitsteuerung (Timekpr-nExt oder Übungsmodus)
+    web_filter = None  # Internetfilter (AdGuard Home oder Übungsmodus)
     sessions = None
     guard = None
     hostname = socket.gethostname()
@@ -295,6 +240,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/status":
             if self.need_login():
                 self.call_backend(self.backend.status)
+        elif path == "/api/filter":
+            if self.need_login():
+                self.call_backend(self.web_filter.status)
         elif path.startswith("/api/"):
             self.send_json(404, {"error": "unbekannte Adresse"})
         else:
@@ -304,7 +252,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.from_known_host():
             return
         path = urlsplit(self.path).path
-        routes = {"/api/anmelden": self.login, "/api/abmelden": self.logout, "/api/zeit": self.change_time}
+        routes = {"/api/anmelden": self.login, "/api/abmelden": self.logout, "/api/zeit": self.change_time,
+                  "/api/woche": self.change_week, "/api/filter": self.change_filter}
         if path not in routes:
             self.send_json(404, {"error": "unbekannte Adresse"})
         elif self.from_own_page():
@@ -342,19 +291,33 @@ class Handler(BaseHTTPRequestHandler):
         self.sessions.end(read_cookie(self.headers.get("Cookie")))
         self.send_json(200, {"ok": True}, {"Set-Cookie": "sitzung=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
 
-    def change_time(self):
+    def checked_input(self, check):
+        """Angemeldet? Gültiges JSON? Besteht es die Prüfung? Dann das Prüfergebnis, sonst None."""
         if not self.need_login():
-            return
+            return None
         data = self.read_json()
         if data is None:
-            return
+            return None
         try:
-            action, minutes = check_time_action(data)
+            return check(data)
         except ValueError as err:
             self.send_json(400, {"error": str(err)})
-            return
-        if self.call_backend(lambda: self.backend.change_time(action, minutes) or {"ok": True}):
-            log.info("Zeit geändert: %s %s min für %s (von %s)", action, minutes, KID, self.client_address[0])
+            return None
+
+    def change_time(self):
+        checked = self.checked_input(zeit.check_time_action)
+        if checked and self.call_backend(lambda: self.backend.change_time(*checked) or {"ok": True}):
+            log.info("Zeit geändert: %s %s min für %s (von %s)", *checked, KID, self.client_address[0])
+
+    def change_week(self):
+        checked = self.checked_input(zeit.check_week)
+        if checked and self.call_backend(lambda: self.backend.set_week(*checked) or {"ok": True}):
+            log.info("Wochenplan geändert: %s, %s–%s Uhr (von %s)", *checked, self.client_address[0])
+
+    def change_filter(self):
+        checked = self.checked_input(internetfilter.check_filter_action)
+        if checked and self.call_backend(lambda: internetfilter.apply(self.web_filter, checked) or {"ok": True}):
+            log.info("Filter geändert: %s (von %s)", checked, self.client_address[0])
 
     # --- Antworten ---
 
@@ -417,10 +380,11 @@ class LimitedServer(ThreadingHTTPServer):
 
 
 def make_server(port=PORT, host="127.0.0.1", backend=None, password_file=PASSWORD_FILE,
-                static_dir=STATIC_DIR, hostname=None, sessions=None, guard=None):
+                static_dir=STATIC_DIR, hostname=None, sessions=None, guard=None, web_filter=None):
     """Baut den Server. Alle Pfade und Helfer sind Parameter, damit Tests sie austauschen können."""
     settings = {
-        "backend": backend or OfflineBackend(),
+        "backend": backend or zeit.TimekprBackend(KID),
+        "web_filter": web_filter or internetfilter.AdGuardBackend(),
         "password_file": Path(password_file),
         "static_dir": Path(static_dir),
         "hostname": hostname or socket.gethostname(),
@@ -450,14 +414,19 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--passwort-datei", type=Path, default=PASSWORD_FILE)
     parser.add_argument("--passwort-setzen", action="store_true", help="Passwort festlegen und beenden")
+    parser.add_argument("--adguard-zugang", type=Path, default=internetfilter.ACCESS_FILE,
+                        help="Datei mit „benutzer:passwort“ für AdGuard Home")
     parser.add_argument("--demo", action="store_true", help="Übungsmodus mit erfundenen Werten")
     args = parser.parse_args(argv)
     if args.passwort_setzen:
         return set_password(args.passwort_datei)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stdout)
-    backend = DemoBackend() if args.demo else OfflineBackend()
-    httpd = make_server(args.port, args.host, backend, args.passwort_datei)
+    if args.demo:
+        backend, web_filter = zeit.DemoBackend(KID), internetfilter.DemoFilter()
+    else:
+        backend, web_filter = zeit.TimekprBackend(KID), internetfilter.AdGuardBackend(access_file=args.adguard_zugang)
+    httpd = make_server(args.port, args.host, backend, args.passwort_datei, web_filter=web_filter)
     log.info("Eltern-Cockpit läuft auf %s:%s%s", args.host, httpd.server_port, " (Übungsmodus)" if args.demo else "")
     try:
         httpd.serve_forever()

@@ -8,7 +8,9 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import internetfilter  # noqa: E402
 import server  # noqa: E402
+import zeit  # noqa: E402
 
 PASSWORD = "geheim-genug-123"
 FAST = 1000  # wenige Runden, damit die Tests schnell laufen
@@ -76,29 +78,6 @@ class LoginGuardTest(unittest.TestCase):
         self.assertEqual(guard.wait_seconds(), 0)
 
 
-class TimeActionTest(unittest.TestCase):
-    def test_erlaubte_aktionen(self):
-        self.assertEqual(server.check_time_action({"aktion": "plus", "minuten": 15}), ("plus", 15))
-        self.assertEqual(server.check_time_action({"aktion": "minus", "minuten": 240}), ("minus", 240))
-        self.assertEqual(server.check_time_action({"aktion": "sperren"}), ("sperren", 0))
-
-    def test_verbotene_aktionen(self):
-        bad = [
-            {"aktion": "plus", "minuten": 4},
-            {"aktion": "plus", "minuten": 241},
-            {"aktion": "plus", "minuten": True},
-            {"aktion": "plus", "minuten": 15.0},
-            {"aktion": "plus", "minuten": "15"},
-            {"aktion": "plus"},
-            {"aktion": "loeschen", "minuten": 15},
-            {},
-            [],
-        ]
-        for data in bad:
-            with self.assertRaises(ValueError, msg=data):
-                server.check_time_action(data)
-
-
 class HostTest(unittest.TestCase):
     def test_erlaubte_namen(self):
         for host in ("100.64.0.5:34010", "deanpi:34010", "DeanPi", "deanpi.tail1234.ts.net:34010"):
@@ -113,19 +92,6 @@ class HostTest(unittest.TestCase):
         self.assertTrue(server.host_allowed("[::1]:34010", "deanpi", "::1"))
 
 
-class DemoBackendTest(unittest.TestCase):
-    def test_zeit_aendern(self):
-        demo = server.DemoBackend()
-        start = demo.status()["rest_minuten"]
-        demo.change_time("plus", 15)
-        self.assertEqual(demo.status()["rest_minuten"], start + 15)
-        demo.change_time("minus", 240)
-        self.assertEqual(demo.status()["rest_minuten"], 0)  # nie unter null
-        demo.change_time("plus", 30)
-        demo.change_time("sperren", 0)
-        self.assertEqual(demo.status()["rest_minuten"], 0)
-
-
 class HttpTest(unittest.TestCase):
     """Echter Server auf einem freien Port, mit Übungs-Backend und Test-Passwort."""
 
@@ -134,8 +100,9 @@ class HttpTest(unittest.TestCase):
         self.pw_file = Path(self.tmp.name) / "passwort"
         self.pw_file.write_text(server.hash_password(PASSWORD, rounds=FAST))
         self.guard = server.LoginGuard(max_fails=3)
-        self.httpd = server.make_server(0, "127.0.0.1", server.DemoBackend(), self.pw_file,
-                                        hostname="deanpi", guard=self.guard)
+        self.httpd = server.make_server(0, "127.0.0.1", zeit.DemoBackend(), self.pw_file,
+                                        hostname="deanpi", guard=self.guard,
+                                        web_filter=internetfilter.DemoFilter())
         self.port = self.httpd.server_port
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
 
@@ -240,6 +207,34 @@ class HttpTest(unittest.TestCase):
         res, _ = self.request("POST", "/api/anmelden", headers={"X-Cockpit": "1"}, raw="x" * 2000)
         self.assertEqual(res.status, 413)
 
+    def test_wochenplan(self):
+        cookie = self.login()
+        week = {"minuten": {"Mo": 60, "Di": 60, "Mi": 60, "Do": 60, "Fr": 90, "Sa": 120, "So": 120},
+                "von": 9, "bis": 19}
+        res, _ = self.post("/api/woche", week, cookie)
+        self.assertEqual(res.status, 200)
+        _, body = self.request("GET", "/api/status", headers={"Cookie": cookie})
+        status = json.loads(body)
+        self.assertEqual(status["woche"]["Sa"], 120)
+        self.assertEqual((status["von"], status["bis"]), (9, 19))
+        res, _ = self.post("/api/woche", {**week, "von": 20}, cookie)
+        self.assertEqual(res.status, 400)
+
+    def test_filter(self):
+        cookie = self.login()
+        res, _ = self.request("GET", "/api/filter")
+        self.assertEqual(res.status, 401)
+        res, _ = self.post("/api/filter", {"aktion": "dienst", "id": "youtube", "gesperrt": True}, cookie)
+        self.assertEqual(res.status, 200)
+        res, _ = self.post("/api/filter", {"aktion": "pause", "minuten": 15}, cookie)
+        self.assertEqual(res.status, 200)
+        _, body = self.request("GET", "/api/filter", headers={"Cookie": cookie})
+        state = json.loads(body)
+        self.assertFalse(state["schutz"])
+        self.assertTrue(next(d for d in state["dienste"] if d["id"] == "youtube")["gesperrt"])
+        res, _ = self.post("/api/filter", {"aktion": "aus"}, cookie)
+        self.assertEqual(res.status, 400)  # ganz ausschalten gibt es nicht
+
     def test_unbekannte_adresse(self):
         res, _ = self.request("GET", "/api/gibtsnicht")
         self.assertEqual(res.status, 404)
@@ -252,7 +247,10 @@ class OfflineTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pw_file = Path(tmp) / "passwort"
             pw_file.write_text(server.hash_password(PASSWORD, rounds=FAST))
-            httpd = server.make_server(0, "127.0.0.1", None, pw_file, hostname="deanpi")
+            # Timekpr-Programm gibt es hier nicht: genau das soll 502 ergeben
+            backend = zeit.TimekprBackend("dean", program="/gibt/es/nicht")
+            httpd = server.make_server(0, "127.0.0.1", backend, pw_file, hostname="deanpi",
+                                       web_filter=internetfilter.AdGuardBackend(access_file=Path(tmp) / "fehlt"))
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
             try:
                 host = {"Host": f"127.0.0.1:{httpd.server_port}"}
@@ -266,6 +264,10 @@ class OfflineTest(unittest.TestCase):
                 res = conn.getresponse()
                 self.assertEqual(res.status, 502)
                 self.assertIn("error", json.loads(res.read()))
+                conn.request("GET", "/api/filter", headers={**host, "Cookie": cookie})
+                res = conn.getresponse()
+                self.assertEqual(res.status, 502)
+                self.assertIn("Zugangsdatei", json.loads(res.read())["error"])
                 conn.close()
             finally:
                 httpd.shutdown()

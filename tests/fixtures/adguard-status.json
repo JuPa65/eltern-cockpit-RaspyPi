@@ -1,0 +1,1 @@
+{"version": "v0.107.57", "language": "de", "dns_addresses": ["127.0.0.1"], "dns_port": 53, "http_port": 3000, "protection_disabled_duration": 0, "protection_enabled": true, "dhcp_available": false, "running": true}
