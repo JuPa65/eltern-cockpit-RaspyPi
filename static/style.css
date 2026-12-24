@@ -1,0 +1,141 @@
+/* Eltern-Cockpit – Apple-Stil wie das Pironman-Dashboard
+   Systemschrift, weiche Karten, Hell/Dunkel automatisch, Systemfarben von Apple. */
+
+:root {
+  --bg: #f2f2f7;
+  --card: #ffffff;
+  --text: #1c1c1e;
+  --muted: #6e6e73;
+  --line: rgba(60, 60, 67, 0.12);
+  --track: rgba(120, 120, 128, 0.14);
+  --blue: #007aff;
+  --green: #34c759;
+  --orange: #ff9500;
+  --red: #ff3b30;
+  /* Textfarben auf Weiß dunkler, damit sie lesbar sind (Kontrast ≥ 4,5 : 1) */
+  --green-text: #1e7a35;
+  --red-text: #d70015;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
+  --radius: 1.25rem;
+  font: 100%/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000;
+    --card: #1c1c1e;
+    --text: #f5f5f7;
+    --muted: #98989d;
+    --line: rgba(84, 84, 88, 0.6);
+    --track: rgba(120, 120, 128, 0.32);
+    --blue: #0a84ff;
+    --green: #30d158;
+    --orange: #ff9f0a;
+    --red: #ff453a;
+    --green-text: var(--green);
+    --red-text: var(--red);
+    --shadow: none;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+.seite {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: max(1rem, env(safe-area-inset-top)) 1rem 2rem;
+  display: grid;
+  gap: 1rem;
+}
+
+h1 { font-size: 1.75rem; margin: 0; letter-spacing: -0.02em; }
+h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
+
+.kopf { display: flex; align-items: center; justify-content: space-between; }
+
+.karte {
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 1.25rem;
+}
+.schmal { margin-top: 15vh; }
+
+.leise { color: var(--muted); font-size: 0.9rem; margin: 0.5rem 0; }
+.mitte { text-align: center; }
+.fehler { color: var(--red-text); min-height: 1.5em; margin: 0.5rem 0 0; }
+
+.hinweis {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--orange) 18%, var(--card));
+}
+.hinweis.rot { background: color-mix(in srgb, var(--red) 18%, var(--card)); }
+
+label { display: block; font-size: 0.9rem; color: var(--muted); margin: 1rem 0 0.25rem; }
+input {
+  width: 100%;
+  font: inherit;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* Knöpfe: groß genug für den Daumen (mindestens 44 px) */
+.knopf {
+  font: inherit;
+  font-weight: 600;
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--track);
+  color: var(--text);
+  cursor: pointer;
+}
+.knopf:disabled { opacity: 0.5; cursor: wait; }
+.knopf:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.knopf.blau { background: var(--blue); color: #fff; width: 100%; margin-top: 1rem; }
+.knopf.grün { background: color-mix(in srgb, var(--green) 20%, var(--card)); color: var(--green-text); }
+.knopf.rot { background: var(--red); color: #fff; }
+.knopf.breit { width: 100%; margin-top: 0.75rem; }
+.leise-knopf { background: transparent; color: var(--blue); padding: 0 0.5rem; }
+
+.knopfreihe { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.5rem; margin-top: 1rem; }
+
+.frage {
+  margin-top: 0.75rem;
+  padding: 1rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--red) 10%, var(--card));
+}
+.frage p { margin: 0; }
+
+/* Restzeit als Ring wie bei der Apple-Watch */
+.restzeit { position: relative; width: 12rem; margin: 0.5rem auto; }
+.ring { width: 100%; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 12; stroke-linecap: round; }
+.ring .spur { stroke: var(--track); }
+.ring .fuellung { stroke: var(--green); stroke-dasharray: 326.7; stroke-dashoffset: 326.7; transition: stroke-dashoffset 0.6s; }
+.ring .fuellung.knapp { stroke: var(--orange); }
+.ring .fuellung.leer { stroke: var(--red); }
+.zahl { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.zahl span { font-size: 3rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.zahl small { color: var(--muted); }
+
+.woche { width: 100%; border-collapse: collapse; text-align: center; font-variant-numeric: tabular-nums; }
+.woche th { color: var(--muted); font-weight: 500; font-size: 0.85rem; padding-bottom: 0.25rem; }
+.woche td { font-weight: 600; padding: 0.5rem 0; border-top: 1px solid var(--line); }
+.woche .heute { color: var(--blue); }

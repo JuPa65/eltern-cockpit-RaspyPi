@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>Eltern-Cockpit</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <!-- Anmeldung: sichtbar, solange niemand angemeldet ist -->
+  <main id="anmeldung" class="seite" hidden>
+    <section class="karte schmal">
+      <h1>Eltern-Cockpit</h1>
+      <p class="leise">Bitte mit dem Eltern-Passwort anmelden.</p>
+      <form id="anmeldeformular">
+        <label for="passwort">Passwort</label>
+        <input id="passwort" type="password" autocomplete="current-password" required>
+        <button type="submit" class="knopf blau">Anmelden</button>
+        <p id="anmeldefehler" class="fehler" role="alert"></p>
+      </form>
+    </section>
+  </main>
+
+  <!-- Cockpit: sichtbar nach der Anmeldung -->
+  <main id="cockpit" class="seite" hidden>
+    <header class="kopf">
+      <h1>Eltern-Cockpit</h1>
+      <button id="abmelden" class="knopf leise-knopf">Abmelden</button>
+    </header>
+    <p id="demo-hinweis" class="hinweis" hidden>Übungsmodus: Die Werte sind erfunden, am Pi ändert sich nichts.</p>
+    <p id="fehler" class="hinweis rot" role="alert" hidden></p>
+
+    <section class="karte">
+      <h2>Zeit heute für <span id="konto">Dean</span></h2>
+      <div class="restzeit">
+        <svg viewBox="0 0 120 120" class="ring" aria-hidden="true">
+          <circle cx="60" cy="60" r="52" class="spur"/>
+          <circle cx="60" cy="60" r="52" class="fuellung" id="ring"/>
+        </svg>
+        <div class="zahl"><span id="rest">–</span><small>Minuten übrig</small></div>
+      </div>
+      <p class="leise mitte">Tageslimit <span id="limit">–</span> Minuten · erlaubt <span id="fenster">–</span></p>
+      <div class="knopfreihe">
+        <button class="knopf" data-aktion="minus" data-minuten="15">−15</button>
+        <button class="knopf grün" data-aktion="plus" data-minuten="15">+15</button>
+        <button class="knopf grün" data-aktion="plus" data-minuten="30">+30</button>
+      </div>
+      <button id="sperren" class="knopf rot breit">Jetzt sperren</button>
+      <div id="sperr-frage" class="frage" hidden>
+        <p>Dean wird sofort abgemeldet. Wirklich sperren?</p>
+        <div class="knopfreihe">
+          <button id="sperren-nein" class="knopf">Abbrechen</button>
+          <button id="sperren-ja" class="knopf rot">Sperren</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="karte">
+      <h2>Wochenplan</h2>
+      <table class="woche">
+        <thead><tr id="woche-tage"></tr></thead>
+        <tbody><tr id="woche-minuten"></tr></tbody>
+      </table>
+      <p class="leise">Minuten pro Tag. Ändern folgt in Phase 2.</p>
+    </section>
+
+    <section class="karte">
+      <h2>Internetfilter</h2>
+      <p class="leise">Filter und gesperrte Dienste folgen in Phase 3 (AdGuard Home).</p>
+    </section>
+  </main>
+</body>
+</html>
