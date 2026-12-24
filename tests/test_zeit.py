@@ -63,7 +63,7 @@ class ParseTest(unittest.TestCase):
     def test_status_samstag_mit_halber_stunde(self):
         status = zeit.to_status(zeit.parse_userinfo(USERINFO), "dean", 5)
         self.assertEqual(status["limit_heute_minuten"], 180)
-        self.assertEqual(status["erlaubt_bis"], "21:00")  # Stunde 20 ist (teilweise) erlaubt
+        self.assertEqual(status["erlaubt_bis"], "20:30")  # minutengenau
 
     def test_echte_ausgabe_von_jarvipyter5(self):
         # frisches Konto: 24 h pro Tag erlaubt; TIME_LEFT_DAY = Sekunden bis Mitternacht (17:57 Uhr)
@@ -150,12 +150,35 @@ class HeuteLaengerTest(unittest.TestCase):
 
     def test_samstag_eine_stunde_laenger(self):
         self.backend.change_time("verlaengern", 1)
-        # Samstag war bis 20:30 (Stunde 20 teilweise) erlaubt -> jetzt Stunde 21 dazu
-        self.assertEqual(self.fake.calls[-1],
-                         ["--setallowedhours", "dean", "6", "9;10;11;12;13;14;15;16;17;18;19;20;21"])
+        # Samstag 10 Uhr, erlaubt bis 20:30 -> eine Stunde nach dem normalen Ende: bis 21:30
+        self.assertIn(["--setallowedhours", "dean", "6", "9;10;11;12;13;14;15;16;17;18;19;20;21[0-30]"],
+                      self.fake.calls)
         saved = json.loads(self.backend.state_file.read_text())
         self.assertEqual(saved, {"datum": "2027-01-02", "tag": 6,
                                  "stunden": "9;10;11;12;13;14;15;16;17;18;19;20[0-30]"})
+
+    def test_spaet_abends_eine_stunde_ab_jetzt(self):
+        # Probelauf 24.12.: nach dem Ende geklickt -> eine Stunde ab jetzt (hier 20:45 -> 21:45)
+        self.now[0] = time.struct_time((2027, 1, 2, 20, 45, 0, 5, 2, 0))
+        self.backend.change_time("verlaengern", 1)
+        self.assertIn(["--setallowedhours", "dean", "6", "9;10;11;12;13;14;15;16;17;18;19;20;21[0-45]"],
+                      self.fake.calls)
+
+    def test_guthaben_wird_aufgefuellt(self):
+        fake = FakeTimekpr(USERINFO.replace("TIME_SPENT_BALANCE: 2700", "TIME_SPENT_BALANCE: 10800"))
+        backend = zeit.TimekprBackend("dean", run=fake, clock=saturday, state_dir=self.tmp.name)
+        backend.change_time("verlaengern", 1)  # Samstag 180 Min. schon verbraucht
+        self.assertEqual(fake.calls[-1], ["--settimeleft", "dean", "+", "3600"])
+
+    def test_genug_guthaben_nichts_dazu(self):
+        self.backend.change_time("verlaengern", 1)
+        self.assertFalse(any(call[0] == "--settimeleft" for call in self.fake.calls))
+
+    def test_endstunde_lesen(self):
+        self.assertEqual(zeit.allowed_end("9;19;20[0-30]"), 20 * 60 + 30)
+        self.assertEqual(zeit.allowed_end("8;9;!19"), 20 * 60)
+        self.assertEqual(zeit.allowed_end(""), 24 * 60)
+        self.assertEqual(zeit.extended_hours("8;19;20;21[0-27]", 24 * 60), "8;19;20;21;22;23")
 
     def test_zweimal_verlaengern_merkt_den_ersten_plan(self):
         self.backend.change_time("verlaengern", 1)
@@ -176,6 +199,7 @@ class HeuteLaengerTest(unittest.TestCase):
         calls = len(self.fake.calls)
         status = self.backend.status()
         self.assertTrue(status["heute_laenger"])
+        self.assertEqual(status["bis"], 21)  # normales Ende 20:30, aufgerundet; nicht die Verlängerung
         self.assertEqual(self.fake.calls[calls:], [["--userinfo", "dean"]])
 
     def test_wochenplan_loescht_ausnahme(self):

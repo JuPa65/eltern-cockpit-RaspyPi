@@ -81,6 +81,35 @@ def numbers(text):
     return [int(h) for h in hours if h.isdigit()]
 
 
+def allowed_end(raw):
+    """Ende der erlaubten Zeit in Minuten seit Mitternacht. „19;20[0-30]“ -> 20:30 = 1230."""
+    end = 0
+    for part in raw.split(";"):
+        if hour_of(part) is None:
+            continue
+        minutes = 60
+        if "[" in part:  # „20[0-30]“: nur bis Minute 30
+            minutes = int(part.split("[")[1].rstrip("]").split("-")[1])
+        end = max(end, hour_of(part) * 60 + minutes)
+    return end or 24 * 60  # keine Stunden eingetragen: ganzer Tag erlaubt
+
+
+def extended_hours(raw, end):
+    """Erlaubte Stunden bis `end` (Minuten seit Mitternacht) verlängern, Timekpr-Schreibweise."""
+    first = allowed_end(raw) // 60  # ab dieser Stunde wird neu geschrieben
+    last = end // 60  # in dieser Stunde endet die neue Zeit
+    keep = [part for part in raw.split(";") if hour_of(part) is not None and hour_of(part) < first]
+    full = [str(h) for h in range(first, min(last, 24))]
+    tail = [f"{last}[0-{end % 60}]"] if end % 60 else []
+    return ";".join(keep + full + tail)
+
+
+def hour_of(part):
+    """„!20[0-30]“ -> 20; unlesbare Teile -> None."""
+    hour = part.split("[")[0].strip().lstrip("!")
+    return int(hour) if hour.isdigit() else None
+
+
 def week_limits(info):
     """Tageslimits in Minuten für Mo–So. Timekpr speichert die Limits nur für erlaubte Tage, in Sekunden."""
     allowed = numbers(info.get("ALLOWED_WEEKDAYS", "1;2;3;4;5;6;7"))
@@ -111,7 +140,7 @@ def to_status(info, user, weekday):
         "uhrzeit_begrenzt": budget > left,
         "limit_heute_minuten": limit,
         "erlaubt_von": f"{min(hours):02d}:00",
-        "erlaubt_bis": f"{max(hours) + 1:02d}:00",
+        "erlaubt_bis": "{:02d}:{:02d}".format(*divmod(allowed_end(info.get(f"ALLOWED_HOURS_{weekday + 1}", "")), 60)),
         "von": min(hours),
         "bis": max(hours) + 1,
         "woche": week,
@@ -152,7 +181,10 @@ class TimekprBackend:
     def status(self):
         self.restore_if_old()
         status = to_status(self.info(), self.user, self.clock().tm_wday)
-        status["heute_laenger"] = self.load_exception() is not None
+        saved = self.load_exception()
+        status["heute_laenger"] = saved is not None
+        if saved:  # Wochenplan zeigt das normale Ende, nicht die Verlängerung von heute
+            status["bis"] = -(-allowed_end(saved["stunden"]) // 60)
         return status
 
     def change_time(self, action, amount):
@@ -185,10 +217,12 @@ class TimekprBackend:
             return None
 
     def extend_today(self, hours):
+        """Ab jetzt (oder ab dem normalen Ende, falls das später ist) noch `hours` Stunden erlauben."""
         with self.lock:
             date, day = self.today()
+            info = self.info()
             key = f"ALLOWED_HOURS_{day}"
-            raw = self.info().get(key, "")
+            raw = info.get(key, "")
             saved = self.load_exception()
             if saved is None:  # nur den ursprünglichen Plan merken, nicht eine frühere Verlängerung
                 saved = {"datum": date, "tag": day, "stunden": raw}
@@ -196,12 +230,16 @@ class TimekprBackend:
                     self.state_file.write_text(json.dumps(saved))
                 except OSError as err:
                     raise BackendError(f"Kann mir die Ausnahme nicht merken: {err.strerror}") from err
-            allowed = numbers(raw)
-            end = max(allowed) + 1 if allowed else 0
-            extra = range(end, min(24, end + hours))
-            if not extra:
+            now = self.clock()
+            start = max(allowed_end(raw), now.tm_hour * 60 + now.tm_min)
+            end = min(24 * 60, start + hours * 60)  # in Minuten seit Mitternacht
+            if end <= allowed_end(raw):
                 raise BackendError("Heute ist schon bis Mitternacht erlaubt")
-            self.call("--setallowedhours", self.user, str(day), ";".join(str(h) for h in [*allowed, *extra]))
+            self.call("--setallowedhours", self.user, str(day), extended_hours(raw, end))
+            # Genug Guthaben dazugeben, damit die Stunde auch wirklich nutzbar ist
+            missing = hours * 60 - to_status(info, self.user, now.tm_wday)["guthaben_minuten"]
+            if missing > 0:
+                self.call("--settimeleft", self.user, "+", str(missing * 60))
 
     def restore_if_old(self):
         """Ausnahme von einem früheren Tag zurücknehmen. Läuft bei jeder Abfrage und alle 10 Minuten."""
