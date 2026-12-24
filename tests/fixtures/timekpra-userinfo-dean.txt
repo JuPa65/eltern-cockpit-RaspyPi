@@ -1,5 +1,4 @@
-# timekpr-next 0.5.4
-# user information for "dean"
+# Configuration for user dean:
 ALLOWED_HOURS_1: 8;9;10;11;12;13;14;15;16;17;18;19
 ALLOWED_HOURS_2: 8;9;10;11;12;13;14;15;16;17;18;19
 ALLOWED_HOURS_3: 8;9;10;11;12;13;14;15;16;17;18;19

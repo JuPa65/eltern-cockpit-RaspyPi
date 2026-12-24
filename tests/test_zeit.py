@@ -63,6 +63,15 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(status["limit_heute_minuten"], 180)
         self.assertEqual(status["erlaubt_bis"], "21:00")  # Stunde 20 ist (teilweise) erlaubt
 
+    def test_echte_ausgabe_von_jarvipyter5(self):
+        # frisches Konto: 24 h pro Tag erlaubt; TIME_LEFT_DAY = Sekunden bis Mitternacht (17:57 Uhr)
+        info = zeit.parse_userinfo((FIXTURES / "timekpra-userinfo-testkind-echt.txt").read_text())
+        self.assertEqual(info["PLAYTIME_ACTIVITIES"], "")
+        status = zeit.to_status(info, "testkind", 3)
+        self.assertEqual(status["limit_heute_minuten"], 1440)
+        self.assertEqual(status["rest_minuten"], 362)
+        self.assertEqual((status["von"], status["bis"]), (0, 24))
+
     def test_restzeit_live_wenn_angemeldet(self):
         info = {**zeit.parse_userinfo(USERINFO), "TIME_LEFT_DAY": "1234"}
         self.assertEqual(zeit.to_status(info, "dean", 0)["rest_minuten"], 20)
