@@ -1,0 +1,8 @@
+{
+  "DnsOverHttpsMode": "off",
+  "IncognitoModeAvailability": 1,
+  "BrowserGuestModeEnabled": false,
+  "BrowserAddPersonEnabled": false,
+  "ForceGoogleSafeSearch": true,
+  "ForceYouTubeRestrict": 1
+}

@@ -19,9 +19,9 @@ vom Handy oder Laptop, nur über Tailscale.
 
 ## Phasen
 1. Gerüst: Server, Anmeldung, Seite, Tests, Übungsmodus. **Fertig (14.12.2026).**
-2. Zeit: Anbindung an `timekpra`, Probelauf auf jarvipyter5 mit Testkonto.
-3. Filter: Anbindung an AdGuard Home, Probelauf auf jarvipyter5 nur für den Pi selbst.
-4. Installation: Skript für Deans Pi (Konto `dean`, Timekpr, AdGuard Home, Chromium-Richtlinie gegen
+2. Zeit: Anbindung an `timekpra`. **Gebaut (24.12.2026)**, Probelauf auf jarvipyter5 mit Testkonto offen.
+3. Filter: Anbindung an AdGuard Home. **Gebaut (24.12.2026)**, Probelauf offen.
+4. Installation: **Entwurf in `deploy/` (24.12.2026).** Skript für Deans Pi (Konto `dean`, Timekpr, AdGuard Home, Chromium-Richtlinie gegen
    „sicheres DNS“, Dienst, Tailscale). Nur als Entwurf, ausgeführt nach Jürgens OK.
 5. Übergabe nach Weihnachten: Einrichtung, Anleitung für Christian, Lernunterlage.
 
@@ -30,8 +30,12 @@ vom Handy oder Laptop, nur über Tailscale.
 - Christian bekommt Zugang über Tailscale auf seinem Handy, gleiches Passwort.
 - Dean sieht das Cockpit nicht.
 
-## Merkposten für Phase 2
+## Beim ersten Probelauf prüfen
 - `timekpra` spricht über D-Bus mit dem Timekpr-Dienst. Die systemd-Sandbox muss das erlauben
   (`AF_UNIX`, Gruppe `timekpr` als `SupplementaryGroups`, kein `DynamicUser` ohne Gruppe).
-- Genaue Optionen und Ausgabe von `timekpra --help` / `--userinfo dean` auf jarvipyter5 erfassen
-  und als Testdaten in `tests/fixtures/` ablegen.
+- Genaue Optionen und Ausgabe von `timekpra --help` / `--userinfo dean` erfassen und die
+  nachgebaute Datei `tests/fixtures/timekpra-userinfo-dean.txt` ersetzen. Unsicher sind vor allem:
+  Schreibweise von `--settimeleft dean + 900`, `--setallowedhours dean ALL …`, und ob
+  `TIME_SPENT_BALANCE` die richtige Grundlage für die Restzeit ist.
+- Timekpr-Hinweise oben rechts unter labwc/Wayland: erscheinen sie für Dean?
+- AdGuard-Kennungen der acht Dienste mit `GET /control/blocked_services/all` abgleichen.
