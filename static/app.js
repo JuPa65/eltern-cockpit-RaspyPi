@@ -47,6 +47,12 @@ function zeigeFehler(text) {
   $("fehler").hidden = !text;
 }
 
+function zeigeFilterFehler(text) {
+  $("filter-fehler").textContent = text ? `Nicht verbunden: ${text}` : "";
+  $("filter-fehler").hidden = !text;
+  $("filter-inhalt").classList.toggle("aus", Boolean(text));
+}
+
 async function ladeStatus() {
   // Zeit und Filter getrennt laden: Fällt eins aus, zeigt das andere trotzdem seine Werte
   const fehler = [];
@@ -57,8 +63,9 @@ async function ladeStatus() {
   }
   try {
     zeichneFilter(await api("/api/filter"));
+    zeigeFilterFehler("");
   } catch (err) {
-    fehler.push(err.message);
+    zeigeFilterFehler(err.message);  // gehört zur Karte „Jugendschutz“, nicht nach oben
   }
   try {
     zeichneLernzeit(await api("/api/lernzeit"));
@@ -146,8 +153,8 @@ function zeichneFilter(f) {
   $("filter-punkt").classList.toggle("pause", pause);
   $("filter-text").textContent = pause
     ? `Pause, noch ${Math.ceil(f.pause_sekunden / 60)} Minuten`
-    : "Filter ist an";
-  $("pause-knoepfe").hidden = pause;
+    : "Schutz ist an";
+  $("pause-knoepfe").parentElement.hidden = pause;
   $("filter-an").hidden = !pause;
   $("dienste").replaceChildren(...f.dienste.map(dienstZeile));
 }
@@ -179,21 +186,51 @@ async function filterAendern(aktion) {
 function zeichneLernzeit(l) {
   $("lernzeit-an").checked = l.an;
   $("lernzeit-text").textContent = l.an
-    ? "Lernzeit ist an: Deans Browser öffnet nur die Liste unten."
-    : "Lernzeit ist aus: Es gilt nur der Internetfilter.";
-  $("seiten").replaceChildren(...l.seiten.map((s) => listenZeile(s, { aktion: "seite-weg", eintrag: s })));
-  $("videos").replaceChildren(...l.videos.map((v) => listenZeile(v.titel, { aktion: "video-weg", eintrag: v.id })));
+    ? "An: Dean kann nur die Webseiten und Videos unten öffnen. Alles andere ist gesperrt."
+    : "Aus: Dean surft normal, der Jugendschutz gilt trotzdem. Einschalten für Lernzeiten.";
+  $("seiten").replaceChildren(...(l.seiten.length ? l.seiten.map((s) =>
+    tabellenZeile([linkZelle(s, `https://${s}`)], { aktion: "seite-weg", eintrag: s }))
+    : [leereZeile(2, "Noch keine Webseite erlaubt.")]));
+  $("videos").replaceChildren(...(l.videos.length ? l.videos.map((v) =>
+    tabellenZeile([textZelle(v.titel), linkZelle(`youtu.be/${v.id}`, `https://youtu.be/${v.id}`)],
+      { aktion: "video-weg", eintrag: v.id }))
+    : [leereZeile(3, "Noch kein Video erlaubt.")]));
 }
 
-function listenZeile(text, wegAktion) {
-  const li = document.createElement("li");
-  const name = document.createElement("span");
+function textZelle(text) {
+  const td = document.createElement("td");
+  td.textContent = text;  // textContent: ein Titel wird nie als HTML ausgeführt
+  return td;
+}
+
+function linkZelle(text, ziel) {
+  const td = document.createElement("td");
+  const a = document.createElement("a");
+  Object.assign(a, { href: ziel, textContent: text, target: "_blank", rel: "noopener noreferrer" });
+  td.append(a);
+  return td;
+}
+
+function leereZeile(spalten, text) {
+  const td = textZelle(text);
+  td.colSpan = spalten;
+  td.className = "leise";
+  const tr = document.createElement("tr");
+  tr.append(td);
+  return tr;
+}
+
+function tabellenZeile(zellen, wegAktion) {
+  const tr = document.createElement("tr");
+  const td = document.createElement("td");
   const weg = document.createElement("button");
-  name.textContent = text;  // textContent: ein Titel wird nie als HTML ausgeführt
-  Object.assign(weg, { type: "button", className: "weg", textContent: "Entfernen" });
+  Object.assign(weg, { type: "button", className: "weg", textContent: "✕", title: "Entfernen" });
+  weg.setAttribute("aria-label", `${zellen[0].textContent} entfernen`);
   weg.addEventListener("click", () => lernzeitAendern(wegAktion));
-  li.append(name, weg);
-  return li;
+  td.className = "aktion-spalte";
+  td.append(weg);
+  tr.append(...zellen, td);
+  return tr;
 }
 
 async function lernzeitAendern(aktion) {
