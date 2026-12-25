@@ -13,7 +13,11 @@ Was er tut:
   POST /api/woche       Tageslimits und erlaubte Uhrzeiten setzen
   GET  /api/filter      Filter an/Pause, gesperrte Dienste
   POST /api/filter      Filter pausieren/einschalten, Dienst sperren/freigeben
-  (Zeit: zeit.py mit Timekpr-nExt · Filter: internetfilter.py mit AdGuard Home)
+  GET  /api/lernzeit    Lernzeit an/aus, freigegebene Seiten und Videos
+  POST /api/lernzeit    Lernzeit schalten, Seite oder Video freigeben/entfernen
+  (Zeit: zeit.py mit Timekpr-nExt · Filter: internetfilter.py mit AdGuard Home · Lernzeit: lernzeit.py)
+
+Außerdem auf 127.0.0.1:34011 (nur am Pi selbst, ohne Anmeldung, nur lesen): Deans Seite „Lernvideos“.
 
 Start:
   python3 server.py --passwort-setzen     einmalig: Passwort festlegen
@@ -30,6 +34,7 @@ import mimetypes
 import secrets
 import socket
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,6 +42,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import internetfilter
+import lernzeit
 import zeit
 from zeit import BackendError
 
@@ -176,6 +182,7 @@ class Handler(BaseHTTPRequestHandler):
     password_file = PASSWORD_FILE
     backend = None   # Zeitsteuerung (Timekpr-nExt oder Übungsmodus)
     web_filter = None  # Internetfilter (AdGuard Home oder Übungsmodus)
+    learning = None    # Lernzeit (Freigabeliste für Deans Browser)
     sessions = None
     guard = None
     hostname = socket.gethostname()
@@ -245,6 +252,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/filter":
             if self.need_login():
                 self.call_backend(self.web_filter.status)
+        elif path == "/api/lernzeit":
+            if self.need_login():
+                self.call_backend(self.learning.status)
         elif path.startswith("/api/"):
             self.send_json(404, {"error": "unbekannte Adresse"})
         else:
@@ -255,7 +265,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = urlsplit(self.path).path
         routes = {"/api/anmelden": self.login, "/api/abmelden": self.logout, "/api/zeit": self.change_time,
-                  "/api/woche": self.change_week, "/api/filter": self.change_filter}
+                  "/api/woche": self.change_week, "/api/filter": self.change_filter,
+                  "/api/lernzeit": self.change_learning}
         if path not in routes:
             self.send_json(404, {"error": "unbekannte Adresse"})
         elif self.from_own_page():
@@ -321,6 +332,11 @@ class Handler(BaseHTTPRequestHandler):
         if checked and self.call_backend(lambda: internetfilter.apply(self.web_filter, checked) or {"ok": True}):
             log.info("Filter geändert: %s (von %s)", checked, self.client_address[0])
 
+    def change_learning(self):
+        checked = self.checked_input(lernzeit.check_lernzeit_action)
+        if checked and self.call_backend(lambda: self.learning.apply(*checked)):
+            log.info("Lernzeit geändert: %s %s (von %s)", *checked, self.client_address[0])
+
     # --- Antworten ---
 
     def call_backend(self, work):
@@ -368,6 +384,49 @@ class Handler(BaseHTTPRequestHandler):
         pass  # jede Anfrage protokollieren wäre zu viel; wichtige Ereignisse loggen wir selbst
 
 
+class VideoHandler(BaseHTTPRequestHandler):
+    """Deans Seite „Lernvideos“: nur lesen, nur am Pi selbst (127.0.0.1), darum ohne Anmeldung."""
+    learning = None
+    timeout = 10
+    headers_out = {
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
+                                   "frame-src https://www.youtube-nocookie.com",
+        "Cache-Control": "no-store",
+    }
+
+    def version_string(self):
+        return "eltern-cockpit"
+
+    def do_GET(self):
+        host = self.headers.get("Host", "")
+        if host not in (f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"):
+            self.send_error(403)
+            return
+        if urlsplit(self.path).path != "/":
+            self.send_error(404)
+            return
+        try:
+            body = lernzeit.videoseite(self.learning.status()).encode()
+        except BackendError as err:
+            body = f"<p>Lernvideos gerade nicht verfügbar: {err}</p>".encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        for key, value in self.headers_out.items():
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def make_video_server(learning, port=lernzeit.VIDEO_PORT):
+    handler = type("LernvideoHandler", (VideoHandler,), {"learning": learning})
+    return LimitedServer(("127.0.0.1", port), handler)
+
+
 class LimitedServer(ThreadingHTTPServer):
     """Wie ThreadingHTTPServer, aber höchstens `max_connections` Verbindungen gleichzeitig."""
     daemon_threads = True
@@ -390,11 +449,13 @@ class LimitedServer(ThreadingHTTPServer):
 
 
 def make_server(port=PORT, host="127.0.0.1", backend=None, password_file=PASSWORD_FILE,
-                static_dir=STATIC_DIR, hostname=None, sessions=None, guard=None, web_filter=None):
+                static_dir=STATIC_DIR, hostname=None, sessions=None, guard=None, web_filter=None,
+                learning=None):
     """Baut den Server. Alle Pfade und Helfer sind Parameter, damit Tests sie austauschen können."""
     settings = {
         "backend": backend or zeit.TimekprBackend(KID),
         "web_filter": web_filter or internetfilter.AdGuardBackend(),
+        "learning": learning or lernzeit.Lernzeit(),
         "password_file": Path(password_file),
         "static_dir": Path(static_dir),
         "hostname": hostname or socket.gethostname(),
@@ -441,7 +502,9 @@ def main(argv=None):
                         help="Datei mit „benutzer:passwort“ für AdGuard Home")
     parser.add_argument("--konto", default=KID, help="gesteuertes Konto (nur für Probeläufe ändern)")
     parser.add_argument("--zustand-ordner", type=Path, default=zeit.STATE_DIR,
-                        help="Ordner, in dem sich das Cockpit „heute länger“ merkt")
+                        help="Ordner, in dem sich das Cockpit „heute länger“ und die Lernzeit merkt")
+    parser.add_argument("--lernzeit-richtlinie", type=Path, default=lernzeit.POLICY_FILE,
+                        help="Chromium-Richtliniendatei, die das Cockpit für die Lernzeit schreibt")
     parser.add_argument("--demo", action="store_true", help="Übungsmodus mit erfundenen Werten")
     args = parser.parse_args(argv)
     if args.passwort_setzen:
@@ -454,7 +517,16 @@ def main(argv=None):
         backend = zeit.TimekprBackend(args.konto, state_dir=args.zustand_ordner)
         start_restore_timer(backend)
         web_filter = internetfilter.AdGuardBackend(access_file=args.adguard_zugang)
-    httpd = make_server(args.port, args.host, backend, args.passwort_datei, web_filter=web_filter)
+    if args.demo:  # Übungsmodus: Liste und Richtlinie nur in einem Wegwerf-Ordner
+        scratch = Path(tempfile.mkdtemp(prefix="cockpit-demo-"))
+        learning = lernzeit.Lernzeit(scratch, scratch / "richtlinie.json")
+    else:
+        learning = lernzeit.Lernzeit(args.zustand_ordner, args.lernzeit_richtlinie)
+    httpd = make_server(args.port, args.host, backend, args.passwort_datei, web_filter=web_filter,
+                        learning=learning)
+    videos = make_video_server(learning)
+    threading.Thread(target=videos.serve_forever, daemon=True).start()
+    log.info("Lernvideos für Dean auf 127.0.0.1:%s", videos.server_port)
     log.info("Eltern-Cockpit läuft auf %s:%s%s", args.host, httpd.server_port, " (Übungsmodus)" if args.demo else "")
     try:
         httpd.serve_forever()
@@ -462,6 +534,7 @@ def main(argv=None):
         pass
     finally:
         httpd.server_close()
+        videos.server_close()
         log.info("Eltern-Cockpit beendet")
     return 0
 

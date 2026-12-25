@@ -1,4 +1,4 @@
-# Eltern-Cockpit als systemd-Dienst: startet beim Hochfahren, läuft mit eigenem Benutzer `cockpit`.
+# Eltern-Cockpit als systemd-Dienst (Port 34010 für Eltern, 127.0.0.1:34011 Lernvideos für Dean): startet beim Hochfahren, läuft mit eigenem Benutzer `cockpit`.
 # Installiert von deploy/install.sh nach /etc/systemd/system/eltern-cockpit.service
 
 [Unit]
@@ -19,6 +19,8 @@ EnvironmentFile=/etc/eltern-cockpit/umgebung
 # /var/lib/eltern-cockpit: hier merkt sich das Cockpit „heute länger“ (der einzige Ort, an dem es schreiben darf)
 StateDirectory=eltern-cockpit
 StateDirectoryMode=0700
+# Lernzeit: nur diese eine Richtliniendatei für Chromium darf das Cockpit außerdem überschreiben
+ReadWritePaths=/etc/chromium/policies/managed/eltern-lernzeit.json
 ExecStart=/usr/bin/python3 /opt/eltern-cockpit/server.py --host ${HOST} --konto ${KONTO}
 Restart=on-failure
 RestartSec=10

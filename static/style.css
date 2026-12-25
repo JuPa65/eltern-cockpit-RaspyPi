@@ -173,3 +173,10 @@ select {
 .woche input { font-size: 0.95rem; -moz-appearance: textfield; appearance: textfield; }
 .woche input::-webkit-inner-spin-button, .woche input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .woche td { padding: 0.5rem 0.1rem; }
+
+/* Lernzeit: Listen mit „Entfernen“ und Eingabezeilen */
+.liste span { overflow-wrap: anywhere; padding-right: 0.5rem; }
+.weg { background: none; border: 0; color: var(--red); font: inherit; cursor: pointer; padding: 0.3rem 0; }
+.eingabe { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0 0.25rem; }
+.eingabe input { flex: 1 1 12rem; min-width: 0; }
+.eingabe .knopf { flex: 0 0 auto; }

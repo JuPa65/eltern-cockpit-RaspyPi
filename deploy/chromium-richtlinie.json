@@ -4,5 +4,10 @@
   "BrowserGuestModeEnabled": false,
   "BrowserAddPersonEnabled": false,
   "ForceGoogleSafeSearch": true,
-  "ForceYouTubeRestrict": 2
+  "ForceYouTubeRestrict": 2,
+  "BookmarkBarEnabled": true,
+  "ManagedBookmarks": [
+    { "toplevel_name": "Lernen" },
+    { "name": "Lernvideos", "url": "http://127.0.0.1:34011" }
+  ]
 }

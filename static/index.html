@@ -94,6 +94,29 @@
       <h3>Dienste sperren</h3>
       <ul id="dienste" class="dienste"></ul>
     </section>
+
+    <section class="karte">
+      <h2>Lernzeit</h2>
+      <ul class="dienste">
+        <li><label for="lernzeit-an">Nur freigegebene Seiten und Videos</label>
+          <input type="checkbox" id="lernzeit-an" class="schalter" role="switch"></li>
+      </ul>
+      <p id="lernzeit-text" class="leise"></p>
+      <h3>Freigegebene Webseiten</h3>
+      <ul id="seiten" class="dienste liste"></ul>
+      <form id="seite-formular" class="eingabe">
+        <input id="seite-neu" placeholder="z. B. scratch.mit.edu" aria-label="Webseite" required>
+        <button class="knopf" type="submit">Hinzufügen</button>
+      </form>
+      <h3>Freigegebene YouTube-Videos</h3>
+      <ul id="videos" class="dienste liste"></ul>
+      <form id="video-formular" class="eingabe">
+        <input id="video-link" placeholder="YouTube-Link einfügen" aria-label="YouTube-Link" required>
+        <input id="video-titel" placeholder="Titel (frei wählbar)" aria-label="Titel" maxlength="80">
+        <button class="knopf" type="submit">Hinzufügen</button>
+      </form>
+      <p class="leise">Dean findet die Videos in Chromium unter dem Lesezeichen „Lernvideos“.</p>
+    </section>
   </main>
 </body>
 </html>

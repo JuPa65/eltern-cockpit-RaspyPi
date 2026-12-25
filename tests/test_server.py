@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import internetfilter  # noqa: E402
+import lernzeit  # noqa: E402
 import server  # noqa: E402
 import zeit  # noqa: E402
 
@@ -92,6 +93,40 @@ class HostTest(unittest.TestCase):
         self.assertTrue(server.host_allowed("[::1]:34010", "deanpi", "::1"))
 
 
+class VideoseiteTest(unittest.TestCase):
+    """Deans Seite „Lernvideos“ auf 127.0.0.1."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.learning = lernzeit.Lernzeit(self.tmp.name, Path(self.tmp.name) / "r.json")
+        self.learning.apply("video-hinzu", {"id": "dQw4w9WgXcQ", "titel": "<b>Teil 1</b>"})
+        self.httpd = server.make_video_server(self.learning, port=0)
+        self.port = self.httpd.server_port
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.tmp.cleanup()
+
+    def get(self, host):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", "/", headers={"Host": host})
+        res = conn.getresponse()
+        return res, res.read()
+
+    def test_zeigt_videos(self):
+        res, body = self.get(f"127.0.0.1:{self.port}")
+        self.assertEqual(res.status, 200)
+        self.assertIn(b"youtube-nocookie.com/embed/dQw4w9WgXcQ", body)
+        self.assertIn(b"&lt;b&gt;Teil 1", body)  # Titel wird nie als HTML ausgeführt
+        self.assertIn("frame-src https://www.youtube-nocookie.com", res.getheader("Content-Security-Policy"))
+
+    def test_fremder_host_abgewiesen(self):
+        res, _ = self.get("boese.example")
+        self.assertEqual(res.status, 403)
+
+
 class HttpTest(unittest.TestCase):
     """Echter Server auf einem freien Port, mit Übungs-Backend und Test-Passwort."""
 
@@ -102,7 +137,8 @@ class HttpTest(unittest.TestCase):
         self.guard = server.LoginGuard(max_fails=3)
         self.httpd = server.make_server(0, "127.0.0.1", zeit.DemoBackend(), self.pw_file,
                                         hostname="deanpi", guard=self.guard,
-                                        web_filter=internetfilter.DemoFilter())
+                                        web_filter=internetfilter.DemoFilter(),
+                                        learning=lernzeit.Lernzeit(self.tmp.name, Path(self.tmp.name) / "r.json"))
         self.port = self.httpd.server_port
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
 
@@ -133,6 +169,19 @@ class HttpTest(unittest.TestCase):
         return res.getheader("Set-Cookie").split(";")[0]
 
     # --- Tests ---
+
+    def test_lernzeit_nur_angemeldet(self):
+        res, _ = self.request("GET", "/api/lernzeit")
+        self.assertEqual(res.status, 401)
+
+    def test_lernzeit_video_freigeben(self):
+        cookie = self.login()
+        res, body = self.post("/api/lernzeit", {"aktion": "video-hinzu", "eintrag": "https://youtu.be/dQw4w9WgXcQ",
+                                                "titel": "Python Teil 1"}, cookie)
+        self.assertEqual(res.status, 200)
+        self.assertEqual(json.loads(body)["videos"], [{"id": "dQw4w9WgXcQ", "titel": "Python Teil 1"}])
+        res, body = self.post("/api/lernzeit", {"aktion": "seite-hinzu", "eintrag": "kein link"}, cookie)
+        self.assertEqual(res.status, 400)
 
     def test_seite_ohne_anmeldung(self):
         res, body = self.request("GET", "/")

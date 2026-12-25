@@ -60,6 +60,11 @@ async function ladeStatus() {
   } catch (err) {
     fehler.push(err.message);
   }
+  try {
+    zeichneLernzeit(await api("/api/lernzeit"));
+  } catch (err) {
+    fehler.push(err.message);
+  }
   zeigeFehler(fehler.join(" · "));
 }
 
@@ -169,6 +174,38 @@ async function filterAendern(aktion) {
   await ladeStatus();
 }
 
+// ---------- Lernzeit ----------
+
+function zeichneLernzeit(l) {
+  $("lernzeit-an").checked = l.an;
+  $("lernzeit-text").textContent = l.an
+    ? "Lernzeit ist an: Deans Browser öffnet nur die Liste unten."
+    : "Lernzeit ist aus: Es gilt nur der Internetfilter.";
+  $("seiten").replaceChildren(...l.seiten.map((s) => listenZeile(s, { aktion: "seite-weg", eintrag: s })));
+  $("videos").replaceChildren(...l.videos.map((v) => listenZeile(v.titel, { aktion: "video-weg", eintrag: v.id })));
+}
+
+function listenZeile(text, wegAktion) {
+  const li = document.createElement("li");
+  const name = document.createElement("span");
+  const weg = document.createElement("button");
+  name.textContent = text;  // textContent: ein Titel wird nie als HTML ausgeführt
+  Object.assign(weg, { type: "button", className: "weg", textContent: "Entfernen" });
+  weg.addEventListener("click", () => lernzeitAendern(wegAktion));
+  li.append(name, weg);
+  return li;
+}
+
+async function lernzeitAendern(aktion) {
+  try {
+    zeichneLernzeit(await api("/api/lernzeit", aktion));
+    return true;
+  } catch (err) {
+    zeigeFehler(err.message);
+    return false;
+  }
+}
+
 async function zeitAendern(aktion, menge) {
   const knoepfe = document.querySelectorAll("#cockpit button");
   knoepfe.forEach((k) => { k.disabled = true; });
@@ -216,6 +253,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     knopf.addEventListener("click", () => filterAendern({ aktion: "pause", minuten: Number(knopf.dataset.pause) }));
   });
   $("filter-an").addEventListener("click", () => filterAendern({ aktion: "an" }));
+
+  $("lernzeit-an").addEventListener("change", (e) => lernzeitAendern({ aktion: e.target.checked ? "an" : "aus" }));
+  $("seite-formular").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (await lernzeitAendern({ aktion: "seite-hinzu", eintrag: $("seite-neu").value })) $("seite-neu").value = "";
+  });
+  $("video-formular").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const neu = { aktion: "video-hinzu", eintrag: $("video-link").value, titel: $("video-titel").value };
+    if (await lernzeitAendern(neu)) { $("video-link").value = ""; $("video-titel").value = ""; }
+  });
 
   // Sperren erst nach Rückfrage – ohne Browser-Dialog, damit es auf dem Handy gut aussieht
   $("sperren").addEventListener("click", () => { $("sperr-frage").hidden = false; });

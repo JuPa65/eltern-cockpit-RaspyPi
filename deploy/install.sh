@@ -16,7 +16,8 @@
 #   1. Prüfen: root, Python, Tailscale, AdGuard Home; Tests laufen lassen
 #   2. Konto dean: anlegen falls nötig, ohne Adminrechte
 #   3. Timekpr-nExt installieren, Startwerte für dean setzen
-#   4. Browser: sicheres DNS aus, kein privates Fenster, SafeSearch an
+#   4. Browser: sicheres DNS aus, kein privates Fenster, SafeSearch an, Lernzeit-Datei
+#      (auf Deans eigenem Pi ist Firefox gesperrt, Browser ist Chromium)
 #   5. Namensauflösung über AdGuard Home: ganzer Pi, oder mit --nur-konto nur Deans Konto
 #   6. Cockpit nach /opt kopieren, Benutzer cockpit, Passwort und AdGuard-Zugang
 #   7. Dienst einrichten, starten, prüfen
@@ -75,6 +76,22 @@ echo "4/7 Browser-Richtlinien"
 install -d -m 755 /etc/chromium/policies/managed /etc/firefox/policies
 install -m 644 "$SRC/deploy/chromium-richtlinie.json" /etc/chromium/policies/managed/eltern-cockpit.json
 install -m 644 "$SRC/deploy/firefox-richtlinie.json" /etc/firefox/policies/policies.json
+if [ "$MODE" = ganz ]; then
+    # Lernzeit wirkt nur in Chromium. Auf Deans eigenem Pi ist Firefox darum ganz gesperrt,
+    # sonst könnte er damit die Lernzeit umgehen.
+    python3 - "$SRC/deploy/firefox-richtlinie.json" > /etc/firefox/policies/policies.json <<'PY'
+import json, sys
+rules = json.load(open(sys.argv[1]))
+rules["policies"]["WebsiteFilter"] = {"Block": ["<all_urls>"]}
+print(json.dumps(rules, indent=2))
+PY
+fi
+# Lernzeit: diese Datei schreibt das Cockpit (Benutzer cockpit), Chromium liest sie
+LERN=/etc/chromium/policies/managed/eltern-lernzeit.json
+[ -s "$LERN" ] || echo '{}' > "$LERN"
+getent group cockpit >/dev/null || groupadd --system cockpit
+chown root:cockpit "$LERN"
+chmod 664 "$LERN"
 
 echo "5/7 Namensauflösung über AdGuard Home ($MODE)"
 if [ "$MODE" = konto ]; then
@@ -107,10 +124,10 @@ else
 fi
 
 echo "6/7 Cockpit nach $DEST"
-id cockpit >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin cockpit
+id cockpit >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin -g cockpit cockpit
 usermod -aG timekpr cockpit
 install -d -m 755 "$DEST" "$DEST/static"
-install -m 644 "$SRC"/server.py "$SRC"/zeit.py "$SRC"/internetfilter.py "$DEST/"
+install -m 644 "$SRC"/server.py "$SRC"/zeit.py "$SRC"/internetfilter.py "$SRC"/lernzeit.py "$DEST/"
 install -m 644 "$SRC"/static/* "$DEST/static/"
 install -d -m 750 -o root -g cockpit "$ETC"
 if [ ! -s "$ETC/passwort" ]; then

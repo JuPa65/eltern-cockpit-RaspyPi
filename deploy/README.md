@@ -51,6 +51,8 @@ werden. Dafür gibt es `--nur-konto`:
   DNS-Anfragen des Kontos `dean` zu AdGuard um. Alle anderen Konten merken nichts.
 - Timekpr gilt ohnehin nur für `dean`. Browser-Richtlinien gelten für alle Konten des Pi
   (sicheres DNS aus, SafeSearch an); das stört Erwachsene kaum.
+- Lernzeit gilt auf einem gemeinsam genutzten Pi für **alle** Chromium-Nutzer, solange sie an ist
+  (Chromium kennt keine Richtlinie pro Konto). Firefox bleibt dort offen, Dean könnte ihn nutzen.
 - Heißt das Kinderkonto anders: `sudo KONTO=name bash deploy/install.sh --nur-konto`.
 
 ## 3. Prüfen
@@ -69,7 +71,9 @@ werden. Dafür gibt es `--nur-konto`:
 | Browser: sicheres DNS aus, kein privates Fenster, SafeSearch | `/etc/chromium/policies/managed/`, `/etc/firefox/policies/` |
 | DNS der aktiven Verbindungen fest auf 127.0.0.1 (nur ohne `--nur-konto`) | NetworkManager |
 | Nur `--nur-konto`: DNS-Umleitung für das Kinderkonto | `/etc/eltern-cockpit/dns-nur-konto.nft`, Dienst `eltern-dns` |
-| „Heute länger“-Merkzettel | `/var/lib/eltern-cockpit` |
+| „Heute länger“-Merkzettel, Lernzeit-Liste | `/var/lib/eltern-cockpit` |
+| Lernzeit-Richtlinie (schreibt das Cockpit) | `/etc/chromium/policies/managed/eltern-lernzeit.json` (root:cockpit, 664) |
+| Nur ohne `--nur-konto`: Firefox ganz gesperrt (Lernzeit wirkt nur in Chromium) | `/etc/firefox/policies/policies.json` |
 | Cockpit-Programm | `/opt/eltern-cockpit` |
 | Passwort-Prüfsumme, AdGuard-Zugang, Tailscale-IP | `/etc/eltern-cockpit` (nur root und cockpit) |
 | Dienst | `/etc/systemd/system/eltern-cockpit.service` |
