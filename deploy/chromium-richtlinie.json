@@ -4,5 +4,5 @@
   "BrowserGuestModeEnabled": false,
   "BrowserAddPersonEnabled": false,
   "ForceGoogleSafeSearch": true,
-  "ForceYouTubeRestrict": 1
+  "ForceYouTubeRestrict": 2
 }
