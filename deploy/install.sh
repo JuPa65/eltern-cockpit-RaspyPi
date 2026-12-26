@@ -74,6 +74,11 @@ timekpra --userinfo "$KID" | grep -E "LIMITS_PER_WEEKDAYS|LOCKOUT_TYPE"
 
 echo "4/7 Browser-Richtlinien"
 install -d -m 755 /etc/chromium/policies/managed /etc/firefox/policies
+# Vorhandene Firefox-Regeln nicht einfach überschreiben: einmalig sichern
+if [ -f /etc/firefox/policies/policies.json ] && [ ! -f /etc/firefox/policies/policies.json.vorher ]; then
+    cp -p /etc/firefox/policies/policies.json /etc/firefox/policies/policies.json.vorher
+    echo "  alte Firefox-Regeln gesichert: /etc/firefox/policies/policies.json.vorher"
+fi
 install -m 644 "$SRC/deploy/chromium-richtlinie.json" /etc/chromium/policies/managed/eltern-cockpit.json
 install -m 644 "$SRC/deploy/firefox-richtlinie.json" /etc/firefox/policies/policies.json
 if [ "$MODE" = ganz ]; then
@@ -96,6 +101,7 @@ chmod 664 "$LERN"
 echo "5/7 Namensauflösung über AdGuard Home ($MODE)"
 if [ "$MODE" = konto ]; then
     # Nur Deans Konto: Firewall-Regel leitet seine DNS-Anfragen auf AdGuard (Port 5300) um
+    command -v nft >/dev/null || apt-get install -y nftables
     ss -lun | grep -q "127.0.0.1:5300" || { echo "AdGuard Home lauscht nicht auf 127.0.0.1:5300."; exit 1; }
     install -d -m 755 "$ETC"
     sed "s/^define KIND = .*/define KIND = \"$KID\"/" "$SRC/deploy/dns-nur-konto.nft" > "$ETC/dns-nur-konto.nft"
