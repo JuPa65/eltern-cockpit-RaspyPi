@@ -1,0 +1,57 @@
+# Eltern-Cockpit als systemd-Dienst (Port 34010 für Eltern, 127.0.0.1:34011 Lernvideos für Dean): startet beim Hochfahren, läuft mit eigenem Benutzer `cockpit`.
+# Installiert von deploy/install.sh nach /etc/systemd/system/eltern-cockpit.service
+
+[Unit]
+Description=Eltern-Cockpit (Kindersicherung, Port 34010, nur Tailscale)
+Documentation=https://github.com/JuPa65/eltern-cockpit-RaspyPi
+# Das Cockpit lauscht nur auf der Tailscale-Adresse. Die gibt es erst, wenn tailscaled läuft;
+# klappt es beim ersten Versuch nicht, startet systemd das Cockpit nach 10 s neu.
+After=network-online.target tailscaled.service timekpr.service AdGuardHome.service
+Wants=network-online.target
+
+[Service]
+User=cockpit
+Group=cockpit
+# Gruppe timekpr: erlaubt `timekpra` ohne sudo (so steht es in der Anleitung von Timekpr-nExt)
+SupplementaryGroups=timekpr
+# HOST (Tailscale-IP) und KONTO (Kinderkonto) stehen in dieser Datei, geschrieben von install.sh
+EnvironmentFile=/etc/eltern-cockpit/umgebung
+# /var/lib/eltern-cockpit: hier merkt sich das Cockpit „heute länger“ (der einzige Ort, an dem es schreiben darf)
+StateDirectory=eltern-cockpit
+StateDirectoryMode=0700
+# Lernzeit: nur diese eine Richtliniendatei für Chromium darf das Cockpit außerdem überschreiben
+ReadWritePaths=/etc/chromium/policies/managed/eltern-lernzeit.json
+ExecStart=/usr/bin/python3 /opt/eltern-cockpit/server.py --host ${HOST} --konto ${KONTO}
+Restart=on-failure
+RestartSec=10
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+
+# --- Grenzen ---
+MemoryMax=40M
+TasksMax=48
+
+# --- Schutz: der Dienst darf fast nichts ---
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# AF_UNIX braucht timekpra für den Systembus (D-Bus) zum Timekpr-Dienst
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

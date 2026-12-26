@@ -1,0 +1,5 @@
+# Zeilenenden immer im Linux-Format (LF), auch beim Auschecken unter Windows.
+# Sonst laufen Shell-Skripte und systemd-Dateien auf dem Pi nicht („bad interpreter“).
+* text=auto eol=lf
+*.png binary
+*.jpg binary

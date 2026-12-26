@@ -1,0 +1,38 @@
+#!/usr/sbin/nft -f
+# Filter nur für ein Konto (Variante für einen Pi, den sich Dean mit Erwachsenen teilt, z. B. jarvipyter5).
+# Nur die Namensanfragen (DNS, Port 53) des Kinderkontos gehen zu AdGuard Home auf Port 5300.
+# Alle anderen Konten fragen wie bisher den Router und merken nichts davon.
+# install.sh ersetzt „dean“ in der nächsten Zeile, falls das Kinderkonto anders heißt.
+define KIND = "dean"
+define ADGUARD_PORT = 5300
+
+# Erst leer anlegen, dann löschen: so lässt sich die Datei beliebig oft laden, ohne Fehler
+table ip eltern_dns
+delete table ip eltern_dns
+table ip6 eltern_dns
+delete table ip6 eltern_dns
+
+table ip eltern_dns {
+    chain umleiten {
+        type nat hook output priority -100; policy accept;
+        # egal welchen DNS-Server das Programm fragen wollte: es landet bei AdGuard Home
+        meta skuid $KIND udp dport 53 redirect to :$ADGUARD_PORT
+        meta skuid $KIND tcp dport 53 redirect to :$ADGUARD_PORT
+    }
+    chain sperren {
+        type filter hook output priority 0; policy accept;
+        # DNS über TLS (Port 853) würde AdGuard umgehen
+        meta skuid $KIND tcp dport 853 reject
+        meta skuid $KIND udp dport 853 reject
+    }
+}
+
+table ip6 eltern_dns {
+    chain sperren {
+        type filter hook output priority 0; policy accept;
+        # Über IPv6 darf das Kinderkonto keine Namen fragen; das Programm weicht dann auf IPv4 aus,
+        # und dort greift die Umleitung oben.
+        meta skuid $KIND udp dport { 53, 853 } reject
+        meta skuid $KIND tcp dport { 53, 853 } reject
+    }
+}

@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+# Node
+node_modules/
+# .NET
+bin/
+obj/
+# Sicherungen und Zwischenstände
+*.bak
+*.tmp
+_to_delete/
+# Windows und Office
+Thumbs.db
+desktop.ini
+~$*
+# Geheimnisse nie ins Repo
+.env# Test-Passwortdateien
+passwort*
